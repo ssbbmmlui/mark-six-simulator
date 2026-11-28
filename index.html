@@ -1,0 +1,3111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港六合彩 3D 攪珠模擬器（非官方）</title>
+  <meta name="description" content="非官方香港六合彩 3D 攪珠視覺模擬，只供教育與娛樂。由 1 至 49 號抽出 6 個正選號碼及 1 個特別號碼。不能預測中獎號碼，亦不連接真實攪珠結果。" />
+  <meta name="theme-color" content="#080d18" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <!-- Tailwind CSS CDN：用於寫實、克制的電視台廣播風格介面 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    /* 繁體中文優先字體設定，確保電視台廣播字幕般的清晰易讀性 */
+    :root {
+      color-scheme: dark;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #080d18;
+      font-family: "PingFang HK", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 只禁止拖曳 3D 畫面時選取文字；說明與免責聲明仍可選取、複製 */
+    #scene-container,
+    #scene-container canvas {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    button {
+      touch-action: manipulation;
+    }
+
+    button:focus-visible,
+    #error-title:focus {
+      outline: 2px solid #7dd3fc;
+      outline-offset: 2px;
+    }
+
+    /* 矮螢幕先顯示免責說明，再往下捲到進入按鈕；高螢幕維持置中 */
+    .intro-frame {
+      align-items: flex-start;
+    }
+    @media (min-height: 780px) {
+      .intro-frame {
+        align-items: center;
+      }
+    }
+    .intro-card.broadcast-panel {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    @media (max-height: 740px) {
+      .intro-actions {
+        position: fixed;
+        z-index: 41;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(32rem, calc(100% - 2rem));
+        bottom: 0;
+        padding: 0.85rem 0.15rem max(0.75rem, env(safe-area-inset-bottom));
+        background: linear-gradient(180deg, rgba(8, 13, 24, 0) 0%, rgba(8, 13, 24, 0.94) 32%, #080d18 100%);
+      }
+      .intro-card {
+        margin-bottom: 6.75rem;
+      }
+    }
+    .header-row {
+      flex-wrap: wrap;
+    }
+    .title-short { display: none; }
+    @media (max-width: 359px) {
+      .header-row { flex-wrap: nowrap; }
+      .title-full { display: none; }
+      .title-short { display: inline; }
+      #btn-voice, #btn-audio, #btn-reset-cam {
+        min-width: 2.5rem;
+        min-height: 2.5rem;
+        padding-left: 0.45rem;
+        padding-right: 0.45rem;
+      }
+      #status-text {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+    }
+
+    /* 避開手機瀏海與底部橫條，同時保留原本的桌面間距 */
+    header.safe-top {
+      padding-top: max(0.75rem, env(safe-area-inset-top));
+    }
+    footer.safe-bottom {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+    @media (min-width: 640px) {
+      header.safe-top {
+        padding-top: max(1rem, env(safe-area-inset-top));
+      }
+      footer.safe-bottom {
+        padding-bottom: max(1rem, env(safe-area-inset-bottom));
+      }
+    }
+
+    #scene-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none; /* 讓觸控拖曳與雙指縮放流暢運作 */
+      cursor: grab;
+    }
+    #scene-container:active {
+      cursor: grabbing;
+    }
+
+    /* 廣播風格毛玻璃底板 */
+    .broadcast-panel {
+      background: linear-gradient(180deg, rgba(12, 19, 34, 0.84) 0%, rgba(8, 13, 24, 0.92) 100%);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 彩球圖示（模擬實物光澤與白底黑字編號） */
+    .ball-badge {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      font-weight: 800;
+      box-shadow:
+        inset -3px -4px 7px rgba(0, 0, 0, 0.38),
+        inset 2px 3px 6px rgba(255, 255, 255, 0.35),
+        0 3px 10px rgba(0, 0, 0, 0.45);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    .ball-badge-inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 68%;
+      height: 68%;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 38% 35%, #ffffff 0%, #f1f5f9 75%, #dce3ec 100%);
+      color: #0f172a;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+    }
+    .ball-red {
+      background: radial-gradient(circle at 30% 28%, #f0484e 0%, #cf1f27 60%, #8f1117 100%);
+    }
+    .ball-blue {
+      background: radial-gradient(circle at 30% 28%, #3b89e0 0%, #1562b8 60%, #0b3c75 100%);
+    }
+    .ball-green {
+      background: radial-gradient(circle at 30% 28%, #2eb364 0%, #178644 60%, #0c5429 100%);
+    }
+
+    /* 尚未開出號碼的槽位 */
+    .ball-slot-empty {
+      border-radius: 9999px;
+      border: 1.5px dashed rgba(148, 163, 184, 0.32);
+      background: rgba(15, 23, 42, 0.55);
+      color: rgba(148, 163, 184, 0.45);
+    }
+    .ball-slot-special-empty {
+      border: 1.5px dashed rgba(245, 185, 66, 0.5);
+      background: rgba(38, 28, 10, 0.45);
+      color: rgba(245, 185, 66, 0.55);
+    }
+
+    /* 號碼現身時的克制過渡動畫 */
+    @keyframes revealPop {
+      0% { transform: scale(0.65); opacity: 0; }
+      70% { transform: scale(1.06); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-reveal {
+      animation: revealPop 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 狀態指示燈微脈動 */
+    @keyframes subtlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .status-dot-active {
+      animation: subtlePulse 1.4s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="text-slate-100">
+
+  <!-- 開場說明：訪客按下「進入模擬器」前不初始化 3D，亦不開始攪珠 -->
+  <div
+    id="intro-screen"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="intro-title"
+    aria-describedby="intro-disclaimer"
+    class="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-[#080d18] text-slate-100"
+  >
+    <div class="intro-frame min-h-full flex justify-center px-4 py-6 sm:px-6">
+      <div class="intro-card broadcast-panel w-full max-w-lg rounded-2xl p-5 sm:p-6">
+        <p class="text-[11px] font-medium tracking-wide text-amber-200 mb-2">非官方視覺模擬 · 只供教育與娛樂</p>
+        <h2 id="intro-title" class="text-xl sm:text-2xl font-semibold text-white leading-snug">香港六合彩 3D 攪珠模擬器</h2>
+        <p id="intro-disclaimer" class="mt-3 text-sm leading-relaxed text-slate-200">
+          這不是香港賽馬會或任何官方機構的工具，與官方沒有從屬關係。本模擬不能用來預測中獎號碼，不會連接或顯示真實攪珠結果，也不提供投注或派彩。
+        </p>
+
+        <h3 class="mt-4 text-sm font-semibold text-white">模擬怎樣運作</h3>
+        <p class="mt-1.5 text-sm leading-relaxed text-slate-300">
+          畫面裡有編號 1 至 49 的彩球，開攪前分五列排在存球架。按下「開始攪珠」後，彩球落入攪珠艙並被攪動，先抽出 6 個正選號碼，再抽出 1 個特別號碼。號碼要等彩球到達展示位才顯示；結果只屬於這一次畫面上的模擬。
+        </p>
+
+        <h3 class="mt-4 text-sm font-semibold text-white">怎樣看 3D 畫面</h3>
+        <ul class="mt-1.5 text-sm leading-relaxed text-slate-300 list-disc pl-5 space-y-1">
+          <li>滑鼠拖曳，或用一隻手指滑動，可轉動鏡頭。</li>
+          <li>滑鼠滾輪，或兩指開合，可拉近或拉遠。</li>
+          <li>鍵盤方向鍵可微調角度，+ 與 − 可縮放。</li>
+          <li>「重設視角」回到正面。「旁白」開關廣東話報號，「音效」開關機械聲。</li>
+          <li>攪珠完成後才可按「再攪一次」。</li>
+        </ul>
+
+        <div class="intro-actions">
+          <button
+            id="btn-enter"
+            type="button"
+            class="mt-5 w-full min-h-12 px-5 py-3 rounded-xl font-semibold text-base tracking-wide text-white bg-gradient-to-b from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 active:scale-[0.99] border border-blue-400/40 shadow-lg shadow-blue-950/50 transition"
+          >
+            進入模擬器
+          </button>
+          <p class="mt-2 text-center text-[12px] leading-relaxed text-slate-400">
+            進入後不會自動攪珠，請再按下方「開始攪珠」。
+          </p>
+        </div>
+        <noscript>
+          <p class="mt-3 text-sm text-amber-200">請啟用 JavaScript，才能進入 3D 模擬。</p>
+        </noscript>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3D 渲染畫布容器 -->
+  <div id="scene-container" data-simulator-chrome inert role="region" aria-label="香港六合彩 3D 攪珠機互動畫面"></div>
+
+  <!-- 錯誤提示容器（如裝置不支援 WebGL 時顯示） -->
+  <div id="error-banner" role="alertdialog" aria-modal="true" aria-labelledby="error-title" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#080d18]/95 p-6">
+    <div class="broadcast-panel max-w-md rounded-2xl p-6 text-center">
+      <h2 id="error-title" tabindex="-1" class="text-lg font-semibold text-white mb-2">無法啟動 3D 畫面</h2>
+      <p id="error-message" class="text-sm text-slate-300 leading-relaxed">
+        瀏覽器未能初始化 WebGL 渲染環境。請改用較新版本的 Chrome、Edge、Firefox 或 Safari，並確認已啟用硬體加速，然後重新載入。
+      </p>
+      <button
+        id="btn-reload"
+        type="button"
+        class="mt-4 min-h-11 px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-gradient-to-b from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 border border-blue-400/40"
+      >
+        重新載入頁面
+      </button>
+    </div>
+  </div>
+
+  <!-- 頂部廣播資訊欄（保持精簡，絕不遮擋攪珠艙與出球通道） -->
+  <header id="app-header" data-simulator-chrome inert class="fixed top-0 left-0 right-0 z-20 pointer-events-none px-3 pt-3 sm:px-5 sm:pt-4 safe-top">
+    <div class="header-row max-w-7xl mx-auto flex items-start justify-between gap-2">
+      <!-- 左上角標題與非官方聲明 -->
+      <div class="broadcast-panel pointer-events-auto rounded-xl px-3.5 py-2 sm:px-4 sm:py-2.5 flex flex-col gap-0.5 min-w-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="live-dot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true"></span>
+          <h1 class="text-sm sm:text-base font-semibold tracking-wide text-white min-w-0 truncate">
+            <span class="title-short">攪珠模擬</span><span class="title-full">香港六合彩攪珠模擬器</span>
+          </h1>
+          <span class="inline-block text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-200 border border-amber-400/40 shrink-0">
+            非官方
+          </span>
+        </div>
+        <p id="status-text" class="text-[11px] sm:text-xs text-slate-300" role="status" aria-live="polite">
+          準備就緒 — 49 顆彩球已按 1 至 49 號五列整齊排列，按「開始攪珠」開閘落球
+        </p>
+      </div>
+
+      <!-- 右上角視角與音效輔助控制 -->
+      <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+        <button
+          id="btn-voice"
+          type="button"
+          class="broadcast-panel rounded-xl min-h-11 min-w-11 px-3 py-2 text-xs sm:text-sm text-slate-200 hover:bg-slate-800/90 active:scale-95 transition flex items-center justify-center gap-1.5"
+          title="開關廣東話報號旁白"
+          aria-pressed="true"
+          aria-label="關閉廣東話報號旁白"
+        >
+          <svg id="icon-voice-on" class="w-4 h-4 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/>
+          </svg>
+          <svg id="icon-voice-off" class="w-4 h-4 text-slate-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M1 1l22 22M9 9v3a3 3 0 005.12 2.12M15 9.34V4a3 3 0 00-5.94-.6"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 16.95A7 7 0 015 12v-2m14 0v2a7 7 0 01-.11 1.23M12 19v4M8 23h8"/>
+          </svg>
+          <span class="hidden sm:inline" id="voice-label">旁白：開</span>
+        </button>
+
+        <button
+          id="btn-audio"
+          type="button"
+          class="broadcast-panel rounded-xl min-h-11 min-w-11 px-3 py-2 text-xs sm:text-sm text-slate-200 hover:bg-slate-800/90 active:scale-95 transition flex items-center justify-center gap-1.5"
+          title="開關機械運作音效"
+          aria-pressed="true"
+          aria-label="關閉機械音效"
+        >
+          <svg id="icon-audio-on" class="w-4 h-4 text-slate-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+          </svg>
+          <svg id="icon-audio-off" class="w-4 h-4 text-slate-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"/>
+          </svg>
+          <span class="hidden sm:inline" id="audio-label">音效：開</span>
+        </button>
+
+        <button
+          id="btn-reset-cam"
+          type="button"
+          class="broadcast-panel rounded-xl min-h-11 min-w-11 px-3 py-2 text-xs sm:text-sm text-slate-200 hover:bg-slate-800/90 active:scale-95 transition flex items-center justify-center gap-1.5"
+          title="重設正面廣播視角"
+          aria-label="重設為正面視角"
+        >
+          <svg class="w-4 h-4 text-slate-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+          </svg>
+          <span class="hidden sm:inline">重設視角</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 攪珠完成後的完整結果摘要卡片（按正選由小至大排列，並獨立顯示特別號碼；可收合以便欣賞 3D 展示架） -->
+  <section
+    id="summary-card"
+    data-simulator-chrome
+    inert
+    class="fixed top-20 sm:top-24 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-xl hidden pointer-events-auto"
+    aria-live="polite"
+  >
+    <div class="broadcast-panel rounded-2xl p-3.5 sm:p-4 border border-amber-400/30">
+      <div class="flex items-center justify-between gap-2 mb-2.5">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-1.5 h-4 rounded-full bg-amber-400"></span>
+          <h2 class="text-sm sm:text-base font-semibold text-white tracking-wide">今次模擬攪珠完整結果</h2>
+        </div>
+        <button
+          id="btn-close-summary"
+          type="button"
+          class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded-lg hover:bg-white/10 transition"
+        >
+          收合
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 rounded-xl px-3 py-2.5 border border-white/10">
+        <div>
+          <div class="text-[11px] text-slate-400 mb-1.5">正選號碼（由小至大排列）</div>
+          <div id="summary-sorted-regular" class="flex items-center gap-1.5 sm:gap-2"></div>
+        </div>
+        <div class="flex items-center gap-3 pl-2 sm:pl-3 border-l border-slate-700/80">
+          <div>
+            <div class="text-[11px] text-amber-300/90 mb-1.5">特別號碼</div>
+            <div id="summary-special" class="flex items-center"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+        <span id="summary-draw-order">攪出次序：—</span>
+        <span>純屬視覺模擬・不具官方效力</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 底部廣播結果列與操作控制 -->
+  <footer id="app-footer" data-simulator-chrome inert class="fixed bottom-0 left-0 right-0 z-20 pointer-events-none px-3 pb-3 sm:px-5 sm:pb-4 safe-bottom">
+    <div class="max-w-5xl mx-auto flex flex-col gap-2">
+      <!-- 鏡頭操作微提示 -->
+      <div class="flex justify-center">
+        <span class="text-[11px] text-slate-400/85 bg-slate-950/60 px-3 py-0.5 rounded-full border border-white/5">
+          拖曳或單指轉動鏡頭・滾輪或雙指縮放
+        </span>
+      </div>
+
+      <!-- 主廣播底欄 -->
+      <div class="broadcast-panel pointer-events-auto rounded-2xl px-3 py-2.5 sm:px-5 sm:py-3 flex flex-col md:flex-row items-center justify-between gap-3">
+        <!-- 已抽出號碼展示（球出艙抵達展示位後才顯示，絕不預先透露） -->
+        <div class="flex items-center justify-center gap-2 sm:gap-3 w-full md:w-auto">
+          <div class="flex flex-col items-center md:items-start gap-1">
+            <span class="text-[10px] sm:text-[11px] font-medium tracking-wider text-slate-400">正選號碼（攪出次序）</span>
+            <div id="hud-regular-slots" class="flex items-center gap-1.5 sm:gap-2">
+              <!-- 由 JavaScript 動態建立 6 個正選槽位 -->
+            </div>
+          </div>
+
+          <div class="flex flex-col items-center justify-end self-stretch pb-2 text-slate-500 font-semibold text-base select-none">+</div>
+
+          <div class="flex flex-col items-center gap-1 pl-1">
+            <span class="text-[10px] sm:text-[11px] font-medium tracking-wider text-amber-300/90 whitespace-nowrap">特別號碼</span>
+            <div id="hud-special-slot" class="flex items-center">
+              <!-- 由 JavaScript 動態建立 1 個特別號碼槽位 -->
+            </div>
+          </div>
+        </div>
+
+        <!-- 操作按鈕區 -->
+        <div class="flex items-center justify-center gap-2.5 w-full md:w-auto shrink-0">
+          <button
+            id="btn-start"
+            type="button"
+            class="flex-1 md:flex-none min-h-11 px-5 py-2.5 rounded-xl font-semibold text-sm tracking-wide text-white bg-gradient-to-b from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 active:scale-[0.98] border border-blue-400/40 shadow-lg shadow-blue-950/50 transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:from-blue-600"
+            title="由靜止排列開始這次模擬攪珠"
+          >
+            開始攪珠
+          </button>
+
+          <button
+            id="btn-redraw"
+            type="button"
+            disabled
+            class="flex-1 md:flex-none min-h-11 px-5 py-2.5 rounded-xl font-semibold text-sm tracking-wide text-slate-100 bg-slate-800/90 hover:bg-slate-700/90 active:scale-[0.98] border border-slate-500/40 shadow-md transition disabled:opacity-35 disabled:cursor-not-allowed"
+            title="今次模擬完成後，將彩球歸位並再攪一次"
+          >
+            再攪一次
+          </button>
+        </div>
+      </div>
+
+      <!-- 底部免責聲明 -->
+      <div class="text-center text-[11px] sm:text-xs text-slate-300 px-2 leading-relaxed">
+        非官方模擬，只供教育與娛樂，並非香港賽馬會工具，不能預測中獎號碼，亦不連接真實攪珠結果或提供投注派彩。
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================================
+       * 1. 現行香港六合彩 49 顆彩球標準分色定義（紅波 17 顆、藍波 16 顆、綠波 16 顆）
+       * ========================================================================= */
+      const RED_BALLS = new Set([1, 2, 7, 8, 12, 13, 18, 19, 23, 24, 29, 30, 34, 35, 40, 45, 46]);
+      const BLUE_BALLS = new Set([3, 4, 9, 10, 14, 15, 20, 25, 26, 31, 36, 37, 41, 42, 47, 48]);
+      const GREEN_BALLS = new Set([5, 6, 11, 16, 17, 21, 22, 27, 28, 32, 33, 38, 39, 43, 44, 49]);
+
+      const BALL_COLORS = {
+        red:   { name: '紅波', hex: '#d4242b', css: 'ball-red' },
+        blue:  { name: '藍波', hex: '#1769c7', css: 'ball-blue' },
+        green: { name: '綠波', hex: '#188f48', css: 'ball-green' }
+      };
+
+      function getBallColorKey(num) {
+        if (RED_BALLS.has(num)) return 'red';
+        if (BLUE_BALLS.has(num)) return 'blue';
+        if (GREEN_BALLS.has(num)) return 'green';
+        return 'green';
+      }
+
+      /* =========================================================================
+       * 2. Web Audio API 寫實機械與彩球碰撞音效引擎（純程式合成，無外部音效網址）
+       * ========================================================================= */
+      class StudioAudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+          this.motorOsc = null;
+          this.motorGain = null;
+          this.motorFilter = null;
+          this.lastTapTime = 0;
+        }
+
+        ensureContext() {
+          if (!this.enabled) return;
+          try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!this.ctx) {
+              this.ctx = new AudioCtx();
+              this.motorOsc = this.ctx.createOscillator();
+              this.motorOsc.type = 'triangle';
+              this.motorOsc.frequency.value = 54;
+
+              this.motorFilter = this.ctx.createBiquadFilter();
+              this.motorFilter.type = 'lowpass';
+              this.motorFilter.frequency.value = 140;
+
+              this.motorGain = this.ctx.createGain();
+              this.motorGain.gain.value = 0.0001;
+
+              this.motorOsc.connect(this.motorFilter);
+              this.motorFilter.connect(this.motorGain);
+              this.motorGain.connect(this.ctx.destination);
+              this.motorOsc.start();
+            }
+            if (this.ctx.state === 'suspended') {
+              this.ctx.resume();
+            }
+          } catch (e) {
+            // 瀏覽器阻擋音訊時靜默忽略
+          }
+        }
+
+        toggle() {
+          this.enabled = !this.enabled;
+          if (!this.enabled && this.motorGain && this.ctx) {
+            try {
+              this.motorGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+            } catch (e) {}
+          }
+          return this.enabled;
+        }
+
+        setMotorLevel(level, speedRatio) {
+          if (!this.enabled || !this.ctx || !this.motorGain || !this.motorOsc) return;
+          try {
+            const now = this.ctx.currentTime;
+            const targetGain = Math.max(0.0001, Math.min(0.032, level * 0.028));
+            const targetFreq = 46 + Math.max(0, Math.min(1.4, speedRatio)) * 38;
+            this.motorGain.gain.setTargetAtTime(targetGain, now, 0.08);
+            this.motorOsc.frequency.setTargetAtTime(targetFreq, now, 0.08);
+            if (this.motorFilter) {
+              this.motorFilter.frequency.setTargetAtTime(110 + speedRatio * 140, now, 0.08);
+            }
+          } catch (e) {}
+        }
+
+        playBallTap(intensity) {
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+          if (now - this.lastTapTime < 0.032) return;
+          this.lastTapTime = now;
+
+          try {
+            const vol = Math.max(0.005, Math.min(0.045, intensity * 0.04));
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            const baseFreq = 950 + Math.random() * 520;
+            osc.frequency.setValueAtTime(baseFreq, now);
+            osc.frequency.exponentialRampToValueAtTime(340, now + 0.028);
+
+            gain.gain.setValueAtTime(vol, now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.032);
+          } catch (e) {}
+        }
+
+        playGateClick(isOpen) {
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+          try {
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(isOpen ? 260 : 190, now);
+            osc.frequency.exponentialRampToValueAtTime(isOpen ? 420 : 110, now + 0.065);
+
+            gain.gain.setValueAtTime(0.055, now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.075);
+          } catch (e) {}
+        }
+
+        playLiftServo() {
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+          try {
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.linearRampToValueAtTime(310, now + 0.95);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.022, now + 0.15);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 1.18);
+          } catch (e) {}
+        }
+
+        playRackSettle(isSpecial) {
+          if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+          try {
+            const now = this.ctx.currentTime;
+            const freqs = isSpecial ? [587.33, 880] : [523.25, 659.25];
+            freqs.forEach((f, idx) => {
+              const osc = this.ctx.createOscillator();
+              const gain = this.ctx.createGain();
+              osc.type = 'sine';
+              const start = now + idx * 0.075;
+              osc.frequency.setValueAtTime(f, start);
+
+              gain.gain.setValueAtTime(0.045, start);
+              gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+
+              osc.connect(gain);
+              gain.connect(this.ctx.destination);
+              osc.start(start);
+              osc.stop(start + 0.30);
+            });
+          } catch (e) {}
+        }
+      }
+
+      /* =========================================================================
+       * 3. 廣東話（香港粵語）電視台風格報號旁白引擎（Web Speech API）
+       * ========================================================================= */
+      const CANTONESE_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+      const CANTONESE_ORDINALS = ['一', '二', '三', '四', '五', '六'];
+
+      function numberToCantonese(num) {
+        if (num < 10) return CANTONESE_DIGITS[num];
+        if (num === 10) return '十';
+        if (num < 20) return '十' + CANTONESE_DIGITS[num % 10];
+        const tens = Math.floor(num / 10);
+        const ones = num % 10;
+        return CANTONESE_DIGITS[tens] + '十' + (ones === 0 ? '' : CANTONESE_DIGITS[ones]);
+      }
+
+      class CantoneseNarrator {
+        constructor() {
+          this.supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+          this.enabled = this.supported;
+          this.voice = null;
+          if (this.supported) {
+            this.loadVoice();
+            if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+              window.speechSynthesis.onvoiceschanged = () => this.loadVoice();
+            }
+          }
+        }
+
+        loadVoice() {
+          if (!this.supported) return;
+          try {
+            const voices = window.speechSynthesis.getVoices() || [];
+            if (!voices.length) return;
+            this.voice =
+              voices.find(v => /^zh[-_]?hk$/i.test(v.lang)) ||
+              voices.find(v => /^yue/i.test(v.lang)) ||
+              voices.find(v => /zh[-_]?hk/i.test(v.lang)) ||
+              voices.find(v => /cantonese|hong\s*kong|sin[-_ ]?ji|hiugaai|hiumaan|wanlung|粵|香港/i.test(v.name)) ||
+              null;
+          } catch (e) {
+            this.voice = null;
+          }
+        }
+
+        speak(text) {
+          if (!this.enabled || !this.supported || !text) return;
+          try {
+            if (!this.voice) this.loadVoice();
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = (this.voice && this.voice.lang) ? this.voice.lang : 'zh-HK';
+            if (this.voice) {
+              utter.voice = this.voice;
+            }
+            utter.rate = 0.96;
+            utter.pitch = 1.0;
+            utter.volume = 1.0;
+            window.speechSynthesis.speak(utter);
+          } catch (e) {}
+        }
+
+        announceBall(drawIndex, num) {
+          const spokenNum = numberToCantonese(num);
+          if (drawIndex < 6) {
+            const ord = CANTONESE_ORDINALS[drawIndex] || String(drawIndex + 1);
+            this.speak(`第${ord}個號碼係${spokenNum}號`);
+          } else {
+            this.speak(`特別號碼係${spokenNum}號`);
+          }
+        }
+
+        stop() {
+          if (!this.supported) return;
+          try {
+            window.speechSynthesis.cancel();
+          } catch (e) {}
+        }
+
+        toggle() {
+          if (!this.supported) return false;
+          this.enabled = !this.enabled;
+          if (!this.enabled) {
+            this.stop();
+          } else {
+            this.loadVoice();
+          }
+          return this.enabled;
+        }
+      }
+
+      /* =========================================================================
+       * 4. 場景常數與幾何配置（第五代攪珠機比例：加大球形艙體、五列存球架、左右弧形收球槽與中央光劍推珠管）
+       * ========================================================================= */
+      const CHAMBER_CENTER = new THREE.Vector3(0, 3.85, 0);
+      const CHAMBER_OUTER_R = 2.28;                         // 加大攪珠艙外半徑（容積約為原本 2.2 倍）
+      const CHAMBER_INNER_R = 2.20;
+      const BALL_RADIUS = 0.195;
+      const CENTRAL_TUBE_OUTER_R = 0.245;
+      const POCKET_FLOOR_Y = 1.72;                          // 中央承珠杯底面高度
+      const LIFT_START_Y = POCKET_FLOOR_Y + BALL_RADIUS;    // 彩球落入承珠杯後的球心高度 (1.915)
+      const LIFT_TOP_Y = 6.32;                              // 頂部分流室中心高度
+
+      // 開攪前五列透明存球架幾何參數（1–10、11–20、21–30、31–40、41–49 五直列整齊排列）
+      const LOADER_COL_SPACING = 0.425;
+      const LOADER_ROW_SPACING = BALL_RADIUS * 2.02;
+      const LOADER_BOTTOM_Y = 3.74;
+      const LOADER_GATE_Y = LOADER_BOTTOM_Y - BALL_RADIUS - 0.04;
+      const LOADER_Z = -0.68;
+
+      // 左右雙弧形收球槽幾何參數（緊貼透明球殼兩側外緣，左側收 6 顆正選球、右側收 1 顆特別號碼）
+      const ARC_TRACK_R = 2.54;
+      const ARC_SLOT_BOTTOM_PHI = 2.02;
+      const ARC_SLOT_STEP_PHI = 0.160;
+
+      // 物理、中央漏斗入球口與攪拌葉片精確幾何參數（渲染與剛體碰撞 1:1 對齊）
+      const GRAVITY = 24.5;
+      const ROTOR_Y = 1.94;
+      const ROTOR_DISC_TOP_Y = 1.96;
+      const ROTOR_DISC_R = 0.96;
+      const POCKET_R_BOTTOM = 0.225;
+      const POCKET_R_TOP = 0.375;
+      const TUBE_GATE_TOP_Y = 2.68;
+      const PADDLE_HALF_X = 0.36;
+      const PADDLE_HALF_Y = 0.115;
+      const PADDLE_HALF_Z = 0.025;
+      const PADDLE_R_MID = 0.86;
+      const PADDLE_Y_LOCAL = 0.22;
+      const PADDLE_TILT_X = 0.56;
+      const PADDLE_CONFIGS = [
+        { baseAngle: 0,             yaw:  0.22 },
+        { baseAngle: Math.PI * 0.5, yaw: -0.22 },
+        { baseAngle: Math.PI,       yaw:  0.22 },
+        { baseAngle: Math.PI * 1.5, yaw: -0.22 }
+      ];
+
+      // 攪珠狀態機列舉
+      const STATE = {
+        IDLE: 'IDLE',
+        DROPPING: 'DROPPING',
+        MIXING: 'MIXING',
+        SEEKING: 'SEEKING',
+        CAPTURING: 'CAPTURING',
+        LIFTING: 'LIFTING',
+        ROLLING: 'ROLLING',
+        DONE: 'DONE'
+      };
+
+      /* =========================================================================
+       * 5. 全域運行狀態與場景物件參考
+       * ========================================================================= */
+      const audioEngine = new StudioAudioEngine();
+      const narrator = new CantoneseNarrator();
+
+      let scene, camera, renderer, container;
+      let machineGroup, rotorGroup, plungerGroup, diverterGate, intakeGateGroup, loaderGateGroup;
+      let statusLampMat, plungerGlowMat, pocketSensorMat;
+      let saberCoreMat, saberInnerAuraMat, saberOuterAuraMat, saberHaloMat, saberTubeAuraMat;
+      let saberLightLow, saberLightHigh;
+      let regularChuteCurve, specialChuteCurve;
+
+      const balls = [];
+      let drawnRegular = [];
+      let drawnSpecial = null;
+
+      let simState = STATE.IDLE;
+      let stateTimer = 0;
+      let seekElapsed = 0;
+      let mixWindDownAnnounced = false;
+      let gateOpenAmount = 0;
+      let loaderGateOpen = 0;
+      let saberPower = 0.35;
+      let currentDrawIndex = 0; // 0..5 為正選號碼，6 為特別號碼
+      let activeBall = null;
+      let activeRollCurve = null;
+      let activeRollDuration = 1.65;
+      let activeRollLength = 1.0;
+      let rotorAngle = 0;
+      let rotorSpeed = 0;
+      let targetRotorSpeed = 0;
+      let captureStartPos = new THREE.Vector3();
+      let rollPrevPos = new THREE.Vector3();
+      let rollStartQuat = new THREE.Quaternion();
+      const identityQuat = new THREE.Quaternion();
+
+      // 預設電視台正面平視鏡頭參數
+      const DEFAULT_CAM = {
+        yaw: 0.0,
+        pitch: 0.04,
+        distance: 12.6,
+        targetY: 3.95
+      };
+      const camState = {
+        yaw: DEFAULT_CAM.yaw,
+        pitch: DEFAULT_CAM.pitch,
+        distance: DEFAULT_CAM.distance,
+        targetYaw: DEFAULT_CAM.yaw,
+        targetPitch: DEFAULT_CAM.pitch,
+        targetDistance: DEFAULT_CAM.distance
+      };
+
+      // DOM 元素參考
+      const ui = {
+        statusText: document.getElementById('status-text'),
+        liveDot: document.getElementById('live-dot'),
+        btnStart: document.getElementById('btn-start'),
+        btnRedraw: document.getElementById('btn-redraw'),
+        btnVoice: document.getElementById('btn-voice'),
+        btnAudio: document.getElementById('btn-audio'),
+        btnResetCam: document.getElementById('btn-reset-cam'),
+        voiceLabel: document.getElementById('voice-label'),
+        iconVoiceOn: document.getElementById('icon-voice-on'),
+        iconVoiceOff: document.getElementById('icon-voice-off'),
+        audioLabel: document.getElementById('audio-label'),
+        iconAudioOn: document.getElementById('icon-audio-on'),
+        iconAudioOff: document.getElementById('icon-audio-off'),
+        hudRegularSlots: document.getElementById('hud-regular-slots'),
+        hudSpecialSlot: document.getElementById('hud-special-slot'),
+        summaryCard: document.getElementById('summary-card'),
+        summarySortedRegular: document.getElementById('summary-sorted-regular'),
+        summarySpecial: document.getElementById('summary-special'),
+        summaryDrawOrder: document.getElementById('summary-draw-order'),
+        btnCloseSummary: document.getElementById('btn-close-summary'),
+        errorBanner: document.getElementById('error-banner'),
+        errorMessage: document.getElementById('error-message')
+      };
+
+      /* =========================================================================
+       * 6. HUD 介面更新工具函式（球未抵達展示位前絕不透露號碼）
+       * ========================================================================= */
+      function setStatus(text, mode) {
+        ui.statusText.textContent = text;
+        ui.liveDot.classList.remove('bg-emerald-400', 'bg-amber-400', 'bg-sky-400', 'status-dot-active');
+        if (mode === 'active') {
+          ui.liveDot.classList.add('bg-amber-400', 'status-dot-active');
+        } else if (mode === 'done') {
+          ui.liveDot.classList.add('bg-sky-400');
+        } else {
+          ui.liveDot.classList.add('bg-emerald-400');
+        }
+      }
+
+      function createBallBadgeElement(num, sizeClass, isSpecial) {
+        const colorKey = getBallColorKey(num);
+        const cfg = BALL_COLORS[colorKey];
+        const outer = document.createElement('div');
+        outer.className = `ball-badge ${cfg.css} ${sizeClass} animate-reveal`;
+        if (isSpecial) {
+          outer.style.boxShadow =
+            '0 0 0 2px rgba(245, 185, 66, 0.85), inset -3px -4px 7px rgba(0,0,0,0.38), inset 2px 3px 6px rgba(255,255,255,0.35), 0 4px 12px rgba(0,0,0,0.5)';
+        }
+        const inner = document.createElement('span');
+        inner.className = 'ball-badge-inner';
+        inner.textContent = String(num);
+        outer.appendChild(inner);
+        outer.setAttribute('aria-label', `${isSpecial ? '特別號碼' : '正選號碼'} ${num} 號（${cfg.name}）`);
+        return outer;
+      }
+
+      function renderHudSlots() {
+        ui.hudRegularSlots.innerHTML = '';
+        for (let i = 0; i < 6; i++) {
+          if (i < drawnRegular.length) {
+            ui.hudRegularSlots.appendChild(
+              createBallBadgeElement(drawnRegular[i], 'w-8 h-8 sm:w-10 sm:h-10 text-xs sm:text-sm', false)
+            );
+          } else {
+            const empty = document.createElement('div');
+            empty.className = 'ball-slot-empty w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center text-[11px] font-medium';
+            empty.textContent = String(i + 1);
+            ui.hudRegularSlots.appendChild(empty);
+          }
+        }
+
+        ui.hudSpecialSlot.innerHTML = '';
+        if (drawnSpecial !== null) {
+          ui.hudSpecialSlot.appendChild(
+            createBallBadgeElement(drawnSpecial, 'w-8 h-8 sm:w-10 sm:h-10 text-xs sm:text-sm', true)
+          );
+        } else {
+          const emptySp = document.createElement('div');
+          emptySp.className = 'ball-slot-special-empty w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-[11px] font-medium';
+          emptySp.textContent = '特';
+          ui.hudSpecialSlot.appendChild(emptySp);
+        }
+      }
+
+      function showSummaryCard() {
+        const sortedRegular = drawnRegular.slice().sort((a, b) => a - b);
+        ui.summarySortedRegular.innerHTML = '';
+        for (const num of sortedRegular) {
+          ui.summarySortedRegular.appendChild(
+            createBallBadgeElement(num, 'w-8 h-8 sm:w-9 sm:h-9 text-xs sm:text-sm', false)
+          );
+        }
+
+        ui.summarySpecial.innerHTML = '';
+        if (drawnSpecial !== null) {
+          ui.summarySpecial.appendChild(
+            createBallBadgeElement(drawnSpecial, 'w-8 h-8 sm:w-9 sm:h-9 text-xs sm:text-sm', true)
+          );
+        }
+
+        ui.summaryDrawOrder.textContent = `攪出次序：${drawnRegular.join('、')} ＋ 特別號碼 ${drawnSpecial}`;
+        ui.summaryCard.classList.remove('hidden');
+      }
+
+      function hideSummaryCard() {
+        ui.summaryCard.classList.add('hidden');
+      }
+
+      /* =========================================================================
+       * 7. 動態生成 49 顆六合彩彩球高解析度材質（純 Canvas 繪製，不依賴外部圖片）
+       * ========================================================================= */
+      function createBallTexture(num) {
+        const w = 512;
+        const h = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+
+        const colorKey = getBallColorKey(num);
+        const baseHex = BALL_COLORS[colorKey].hex;
+
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, 46);
+        ctx.lineTo(w, 46);
+        ctx.moveTo(0, h - 46);
+        ctx.lineTo(w, h - 46);
+        ctx.stroke();
+
+        const centers = [0, 128, 256, 384, 512];
+        const cy = h * 0.5;
+        const discRadius = 42;
+        const label = String(num);
+        const needsUnderline = (num === 6 || num === 9);
+
+        for (const cx of centers) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, discRadius + 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, discRadius, 0, Math.PI * 2);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(cx, cy, discRadius - 4.5, 0, Math.PI * 2);
+          ctx.strokeStyle = baseHex;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#0f172a';
+          ctx.font = num >= 10
+            ? '900 40px "Inter", "PingFang HK", "Noto Sans TC", sans-serif'
+            : '900 44px "Inter", "PingFang HK", "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, cx, cy + (needsUnderline ? -2 : 2));
+
+          if (needsUnderline) {
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(cx - 12, cy + 21, 24, 4);
+          }
+        }
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.anisotropy = 4;
+        texture.needsUpdate = true;
+        return texture;
+      }
+
+      /* =========================================================================
+       * 8. 建立寫實攝影棚環境與第五代風格攪珠機 3D 結構（全機及背景不含任何官方商標或標誌）
+       * ========================================================================= */
+      function createSaberHaloTexture() {
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 64;
+        const ctx = c.getContext('2d');
+        const grad = ctx.createLinearGradient(0, 0, 128, 0);
+        grad.addColorStop(0.00, 'rgba(130, 195, 255, 0.0)');
+        grad.addColorStop(0.24, 'rgba(150, 210, 255, 0.16)');
+        grad.addColorStop(0.41, 'rgba(225, 245, 255, 0.62)');
+        grad.addColorStop(0.50, 'rgba(255, 255, 255, 1.0)');
+        grad.addColorStop(0.59, 'rgba(225, 245, 255, 0.62)');
+        grad.addColorStop(0.76, 'rgba(150, 210, 255, 0.16)');
+        grad.addColorStop(1.00, 'rgba(130, 195, 255, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 64);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      function buildBroadcastStudio() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0b1222);
+        scene.fog = new THREE.FogExp2(0x0b1222, 0.028);
+
+        const ambient = new THREE.AmbientLight(0xdbe5f5, 0.68);
+        scene.add(ambient);
+
+        const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x1e293b, 0.62);
+        scene.add(hemi);
+
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
+        keyLight.position.set(5.2, 11.0, 9.0);
+        keyLight.castShadow = true;
+        keyLight.shadow.mapSize.width = 1024;
+        keyLight.shadow.mapSize.height = 1024;
+        keyLight.shadow.camera.near = 2;
+        keyLight.shadow.camera.far = 26;
+        keyLight.shadow.camera.left = -6;
+        keyLight.shadow.camera.right = 6;
+        keyLight.shadow.camera.top = 9;
+        keyLight.shadow.camera.bottom = -1;
+        keyLight.shadow.bias = -0.0008;
+        scene.add(keyLight);
+
+        const rimLight = new THREE.DirectionalLight(0xa5b4fc, 0.65);
+        rimLight.position.set(-6.5, 6.8, -6.0);
+        scene.add(rimLight);
+
+        const frontFill = new THREE.PointLight(0xf8fafc, 0.52, 14);
+        frontFill.position.set(0, 4.2, 6.2);
+        scene.add(frontFill);
+
+        const floorGeo = new THREE.CircleGeometry(20, 64);
+        const floorMat = new THREE.MeshStandardMaterial({
+          color: 0x0e1628,
+          roughness: 0.42,
+          metalness: 0.32
+        });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x3b82f6,
+          transparent: true,
+          opacity: 0.35,
+          side: THREE.DoubleSide
+        });
+        const stageRing = new THREE.Mesh(new THREE.RingGeometry(4.15, 4.24, 72), ringMat);
+        stageRing.rotation.x = -Math.PI / 2;
+        stageRing.position.y = 0.008;
+        scene.add(stageRing);
+
+        const backdropGeo = new THREE.CylinderGeometry(13.5, 13.5, 13, 48, 1, true, Math.PI * 0.62, Math.PI * 0.76);
+        const backdropMat = new THREE.MeshStandardMaterial({
+          color: 0x16213a,
+          roughness: 0.84,
+          metalness: 0.08,
+          side: THREE.BackSide
+        });
+        const backdrop = new THREE.Mesh(backdropGeo, backdropMat);
+        backdrop.position.set(0, 6.2, 0);
+        scene.add(backdrop);
+
+        const studioStrip = new THREE.Mesh(
+          new THREE.CylinderGeometry(13.35, 13.35, 1.35, 48, 1, true, Math.PI * 0.65, Math.PI * 0.70),
+          new THREE.MeshBasicMaterial({
+            color: 0x4f6bed,
+            transparent: true,
+            opacity: 0.22,
+            side: THREE.BackSide
+          })
+        );
+        studioStrip.position.set(0, 1.9, 0);
+        scene.add(studioStrip);
+      }
+
+      function getArcTrackPoint(side, phi) {
+        return new THREE.Vector3(
+          side * ARC_TRACK_R * Math.sin(phi),
+          CHAMBER_CENTER.y + ARC_TRACK_R * Math.cos(phi),
+          0.08 * Math.sin(phi)
+        );
+      }
+
+      function buildArcChutePoints(side, endPhi) {
+        const pts = [
+          new THREE.Vector3(0.0, LIFT_TOP_Y, 0.0),
+          new THREE.Vector3(side * 0.42, LIFT_TOP_Y + 0.07, 0.01),
+          new THREE.Vector3(side * 0.88, CHAMBER_CENTER.y + ARC_TRACK_R * 0.94, 0.03)
+        ];
+        const startPhi = 0.40;
+        const steps = 16;
+        for (let i = 0; i <= steps; i++) {
+          const phi = startPhi + (endPhi - startPhi) * (i / steps);
+          pts.push(getArcTrackPoint(side, phi));
+        }
+        return pts;
+      }
+
+      function buildExitCurves() {
+        regularChuteCurve = new THREE.CatmullRomCurve3(
+          buildArcChutePoints(-1, ARC_SLOT_BOTTOM_PHI + 0.07)
+        );
+        specialChuteCurve = new THREE.CatmullRomCurve3(
+          buildArcChutePoints(1, ARC_SLOT_BOTTOM_PHI + 0.07)
+        );
+      }
+
+      function buildLotteryMachine() {
+        machineGroup = new THREE.Group();
+        scene.add(machineGroup);
+
+        const whiteBodyMat = new THREE.MeshStandardMaterial({
+          color: 0xe8edf5,
+          roughness: 0.28,
+          metalness: 0.14
+        });
+        const darkBodyMat = new THREE.MeshStandardMaterial({
+          color: 0x263147,
+          roughness: 0.38,
+          metalness: 0.58
+        });
+        const brushedMetalMat = new THREE.MeshStandardMaterial({
+          color: 0x9aa8bc,
+          roughness: 0.26,
+          metalness: 0.82
+        });
+        const chromeMat = new THREE.MeshStandardMaterial({
+          color: 0xe6edf7,
+          roughness: 0.14,
+          metalness: 0.94
+        });
+        const goldAccentMat = new THREE.MeshStandardMaterial({
+          color: 0xeab308,
+          emissive: 0x713f12,
+          emissiveIntensity: 0.35,
+          roughness: 0.24,
+          metalness: 0.85
+        });
+        const clearTubeMat = new THREE.MeshPhysicalMaterial({
+          color: 0xeef6ff,
+          roughness: 0.07,
+          metalness: 0.04,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const archGlowMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: 0xeef6ff,
+          emissiveIntensity: 1.35,
+          roughness: 0.15,
+          metalness: 0.05
+        });
+
+        /* --- A. 潔白流線圓柱機座 ＋ 橙紅色發光 LED 燈環 ＋ 雙側白色弧形托臂 --- */
+        const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.72, 1.92, 0.18, 48), brushedMetalMat);
+        plinth.position.y = 0.09;
+        plinth.receiveShadow = true;
+        machineGroup.add(plinth);
+
+        const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.66, 1.24, 48), whiteBodyMat);
+        pedestal.position.y = 0.80;
+        pedestal.castShadow = true;
+        pedestal.receiveShadow = true;
+        machineGroup.add(pedestal);
+
+        const collarAcrylic = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.86, 1.86, 0.09, 56),
+          clearTubeMat
+        );
+        collarAcrylic.position.y = 1.46;
+        machineGroup.add(collarAcrylic);
+
+        statusLampMat = new THREE.MeshStandardMaterial({
+          color: 0xff5a1f,
+          emissive: 0xff4500,
+          emissiveIntensity: 1.55,
+          roughness: 0.18,
+          metalness: 0.1
+        });
+        const statusRing = new THREE.Mesh(new THREE.TorusGeometry(1.83, 0.036, 12, 64), statusLampMat);
+        statusRing.rotation.x = Math.PI / 2;
+        statusRing.position.y = 1.46;
+        machineGroup.add(statusRing);
+
+        const ledDotGeo = new THREE.SphereGeometry(0.026, 8, 8);
+        const ledDotMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+        const ledCount = 48;
+        for (let i = 0; i < ledCount; i++) {
+          const a = (i / ledCount) * Math.PI * 2;
+          const dot = new THREE.Mesh(ledDotGeo, ledDotMat);
+          dot.position.set(Math.cos(a) * 1.855, 1.46, Math.sin(a) * 1.855);
+          machineGroup.add(dot);
+        }
+
+        const upperPedestalDeck = new THREE.Mesh(new THREE.CylinderGeometry(1.46, 1.50, 0.14, 44), whiteBodyMat);
+        upperPedestalDeck.position.y = 1.57;
+        machineGroup.add(upperPedestalDeck);
+
+        for (const side of [-1, 1]) {
+          const cradleCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(side * 1.24, 1.56, 0.0),
+            new THREE.Vector3(side * 1.82, 1.84, 0.04),
+            new THREE.Vector3(side * 2.24, 2.38, 0.07),
+            new THREE.Vector3(side * 2.42, 2.74, 0.08)
+          ]);
+          const cradleArm = new THREE.Mesh(
+            new THREE.TubeGeometry(cradleCurve, 24, 0.19, 14, false),
+            whiteBodyMat
+          );
+          cradleArm.scale.set(1.0, 1.0, 1.35);
+          cradleArm.castShadow = true;
+          machineGroup.add(cradleArm);
+
+          const stopPos = getArcTrackPoint(side, ARC_SLOT_BOTTOM_PHI + 0.085);
+          const stopTan = getArcTrackPoint(side, ARC_SLOT_BOTTOM_PHI + 0.14).sub(
+            getArcTrackPoint(side, ARC_SLOT_BOTTOM_PHI + 0.03)
+          ).normalize();
+
+          const stopCap = new THREE.Mesh(
+            new THREE.CylinderGeometry(BALL_RADIUS + 0.05, BALL_RADIUS + 0.07, 0.12, 24),
+            side === 1 ? goldAccentMat : whiteBodyMat
+          );
+          stopCap.position.copy(stopPos);
+          stopCap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), stopTan);
+          machineGroup.add(stopCap);
+
+          if (side === 1) {
+            const specPos = getArcTrackPoint(1, ARC_SLOT_BOTTOM_PHI);
+            const specTan = getArcTrackPoint(1, ARC_SLOT_BOTTOM_PHI + 0.05).sub(
+              getArcTrackPoint(1, ARC_SLOT_BOTTOM_PHI - 0.05)
+            ).normalize();
+            const specRing = new THREE.Mesh(
+              new THREE.TorusGeometry(BALL_RADIUS + 0.085, 0.026, 12, 32),
+              goldAccentMat
+            );
+            specRing.position.copy(specPos);
+            specRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), specTan);
+            machineGroup.add(specRing);
+          }
+        }
+
+        /* --- B. 加大尺寸透明球形壓克力攪珠艙 --- */
+        const chamberMat = new THREE.MeshPhysicalMaterial({
+          color: 0xf4f9ff,
+          roughness: 0.05,
+          metalness: 0.04,
+          transparent: true,
+          opacity: 0.17,
+          depthWrite: false,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05,
+          side: THREE.FrontSide
+        });
+        const chamberSphere = new THREE.Mesh(
+          new THREE.SphereGeometry(CHAMBER_OUTER_R, 56, 40),
+          chamberMat
+        );
+        chamberSphere.position.copy(CHAMBER_CENTER);
+        chamberSphere.renderOrder = 5;
+        machineGroup.add(chamberSphere);
+
+        const lowerFlange = new THREE.Mesh(
+          new THREE.TorusGeometry(1.12, 0.04, 12, 48),
+          brushedMetalMat
+        );
+        lowerFlange.rotation.x = Math.PI / 2;
+        lowerFlange.position.set(0, 1.78, 0);
+        machineGroup.add(lowerFlange);
+
+        const upperFlange = new THREE.Mesh(
+          new THREE.TorusGeometry(0.58, 0.036, 12, 40),
+          chromeMat
+        );
+        upperFlange.rotation.x = Math.PI / 2;
+        upperFlange.position.set(0, CHAMBER_CENTER.y + CHAMBER_OUTER_R - 0.06, 0);
+        machineGroup.add(upperFlange);
+
+        /* --- C. 頂部分流室與左右切換分流活門 --- */
+        const topHub = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.58, 0.50, 0.22, 32),
+          whiteBodyMat
+        );
+        topHub.position.set(0, CHAMBER_CENTER.y + CHAMBER_OUTER_R - 0.02, 0);
+        machineGroup.add(topHub);
+
+        const diverterBox = new THREE.Mesh(
+          new THREE.BoxGeometry(0.96, 0.56, 0.54),
+          clearTubeMat
+        );
+        diverterBox.position.set(0, LIFT_TOP_Y + 0.04, 0);
+        diverterBox.renderOrder = 4;
+        machineGroup.add(diverterBox);
+
+        const diverterCap = new THREE.Mesh(
+          new THREE.BoxGeometry(1.06, 0.10, 0.62),
+          whiteBodyMat
+        );
+        diverterCap.position.set(0, LIFT_TOP_Y + 0.34, 0);
+        machineGroup.add(diverterCap);
+
+        const diverterTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(1.10, 0.028, 0.66),
+          chromeMat
+        );
+        diverterTrim.position.set(0, LIFT_TOP_Y + 0.40, 0);
+        machineGroup.add(diverterTrim);
+
+        diverterGate = new THREE.Group();
+        diverterGate.position.set(0, LIFT_TOP_Y + 0.26, 0);
+        machineGroup.add(diverterGate);
+
+        const gatePivotPin = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.032, 0.032, 0.52, 16),
+          chromeMat
+        );
+        gatePivotPin.rotation.x = Math.PI / 2;
+        diverterGate.add(gatePivotPin);
+
+        const gateVane = new THREE.Mesh(
+          new THREE.BoxGeometry(0.032, 0.30, 0.34),
+          goldAccentMat
+        );
+        gateVane.position.set(0, -0.15, 0);
+        diverterGate.add(gateVane);
+
+        /* --- C2. 頂部五列透明存球架（開攪前將 1–49 號五列整齊排列，按開始攪珠後方開閘放球） --- */
+        const loaderGroup = new THREE.Group();
+        machineGroup.add(loaderGroup);
+
+        const loaderWidth = LOADER_COL_SPACING * 5 + 0.12;
+        const loaderDepth = BALL_RADIUS * 2.30;
+        const loaderTopY = LOADER_BOTTOM_Y + 9.65 * LOADER_ROW_SPACING;
+        const loaderHeight = loaderTopY - LOADER_GATE_Y;
+        const loaderMidY = LOADER_GATE_Y + loaderHeight * 0.5;
+
+        const loaderWallMat = new THREE.MeshPhysicalMaterial({
+          color: 0xf1f7ff,
+          roughness: 0.08,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.20,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+
+        const plateGeo = new THREE.PlaneGeometry(loaderWidth, loaderHeight);
+        const frontPlate = new THREE.Mesh(plateGeo, loaderWallMat);
+        frontPlate.position.set(0, loaderMidY, LOADER_Z + loaderDepth * 0.5);
+        frontPlate.renderOrder = 4;
+        loaderGroup.add(frontPlate);
+
+        const backPlate = new THREE.Mesh(plateGeo, loaderWallMat);
+        backPlate.position.set(0, loaderMidY, LOADER_Z - loaderDepth * 0.5);
+        backPlate.renderOrder = 3;
+        loaderGroup.add(backPlate);
+
+        const dividerGeo = new THREE.BoxGeometry(0.016, loaderHeight, loaderDepth);
+        for (let c = 0; c <= 5; c++) {
+          const x = (c - 2.5) * LOADER_COL_SPACING;
+          const divMesh = new THREE.Mesh(dividerGeo, loaderWallMat);
+          divMesh.position.set(x, loaderMidY, LOADER_Z);
+          divMesh.renderOrder = 4;
+          loaderGroup.add(divMesh);
+        }
+
+        const topBarF = new THREE.Mesh(new THREE.BoxGeometry(loaderWidth + 0.04, 0.028, 0.028), chromeMat);
+        topBarF.position.set(0, loaderTopY, LOADER_Z + loaderDepth * 0.5);
+        loaderGroup.add(topBarF);
+
+        const topBarB = new THREE.Mesh(new THREE.BoxGeometry(loaderWidth + 0.04, 0.028, 0.028), chromeMat);
+        topBarB.position.set(0, loaderTopY, LOADER_Z - loaderDepth * 0.5);
+        loaderGroup.add(topBarB);
+
+        loaderGateGroup = new THREE.Group();
+        loaderGateGroup.position.set(0, LOADER_GATE_Y, LOADER_Z - loaderDepth * 0.5);
+        loaderGroup.add(loaderGateGroup);
+
+        const gateFlap = new THREE.Mesh(
+          new THREE.BoxGeometry(loaderWidth + 0.02, 0.036, loaderDepth + 0.04),
+          new THREE.MeshPhysicalMaterial({
+            color: 0xdbeafe,
+            roughness: 0.12,
+            metalness: 0.15,
+            transparent: true,
+            opacity: 0.55
+          })
+        );
+        gateFlap.position.set(0, -0.018, loaderDepth * 0.5);
+        loaderGateGroup.add(gateFlap);
+
+        const gateFrontTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(loaderWidth + 0.04, 0.044, 0.03),
+          chromeMat
+        );
+        gateFrontTrim.position.set(0, -0.018, loaderDepth + 0.01);
+        loaderGateGroup.add(gateFrontTrim);
+
+        /* --- D. 艙內固定式中央漏斗入球口 ＋ 加寬外圈環形旋轉攪拌盤與 4 片撥動葉片 --- */
+        const funnelPoints = [
+          new THREE.Vector2(POCKET_R_BOTTOM, POCKET_FLOOR_Y - 0.03),
+          new THREE.Vector2(POCKET_R_BOTTOM, POCKET_FLOOR_Y),
+          new THREE.Vector2(POCKET_R_TOP, ROTOR_DISC_TOP_Y),
+          new THREE.Vector2(POCKET_R_TOP, ROTOR_DISC_TOP_Y - 0.08),
+          new THREE.Vector2(POCKET_R_BOTTOM + 0.03, POCKET_FLOOR_Y - 0.03)
+        ];
+        const intakeFunnelMesh = new THREE.Mesh(
+          new THREE.LatheGeometry(funnelPoints, 40),
+          darkBodyMat
+        );
+        intakeFunnelMesh.position.set(CHAMBER_CENTER.x, 0, CHAMBER_CENTER.z);
+        machineGroup.add(intakeFunnelMesh);
+
+        const funnelLipRing = new THREE.Mesh(
+          new THREE.TorusGeometry(POCKET_R_TOP, 0.015, 10, 40),
+          chromeMat
+        );
+        funnelLipRing.rotation.x = Math.PI / 2;
+        funnelLipRing.position.set(CHAMBER_CENTER.x, ROTOR_DISC_TOP_Y, CHAMBER_CENTER.z);
+        machineGroup.add(funnelLipRing);
+
+        pocketSensorMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.55,
+          roughness: 0.2
+        });
+        const pocketSensorRing = new THREE.Mesh(
+          new THREE.TorusGeometry(POCKET_R_BOTTOM + 0.032, 0.015, 10, 32),
+          pocketSensorMat
+        );
+        pocketSensorRing.rotation.x = Math.PI / 2;
+        pocketSensorRing.position.set(CHAMBER_CENTER.x, POCKET_FLOOR_Y + 0.055, CHAMBER_CENTER.z);
+        machineGroup.add(pocketSensorRing);
+
+        rotorGroup = new THREE.Group();
+        rotorGroup.position.set(CHAMBER_CENTER.x, ROTOR_Y, CHAMBER_CENTER.z);
+        machineGroup.add(rotorGroup);
+
+        const rotorTopLocal = ROTOR_DISC_TOP_Y - ROTOR_Y;
+        const rotorRingPoints = [
+          new THREE.Vector2(POCKET_R_TOP + 0.008, rotorTopLocal - 0.085),
+          new THREE.Vector2(ROTOR_DISC_R - 0.08, rotorTopLocal - 0.085),
+          new THREE.Vector2(ROTOR_DISC_R, rotorTopLocal),
+          new THREE.Vector2(POCKET_R_TOP + 0.008, rotorTopLocal),
+          new THREE.Vector2(POCKET_R_TOP + 0.008, rotorTopLocal - 0.085)
+        ];
+        const rotorDisc = new THREE.Mesh(
+          new THREE.LatheGeometry(rotorRingPoints, 44),
+          whiteBodyMat
+        );
+        rotorGroup.add(rotorDisc);
+
+        const paddleMat = new THREE.MeshPhysicalMaterial({
+          color: 0xe6f1ff,
+          roughness: 0.14,
+          metalness: 0.1,
+          transparent: true,
+          opacity: 0.58
+        });
+        const paddleGeo = new THREE.BoxGeometry(
+          PADDLE_HALF_X * 2,
+          PADDLE_HALF_Y * 2,
+          PADDLE_HALF_Z * 2
+        );
+        const paddleEdgeGeo = new THREE.BoxGeometry(
+          PADDLE_HALF_X * 2 + 0.008,
+          0.02,
+          PADDLE_HALF_Z * 2 + 0.008
+        );
+
+        for (let i = 0; i < PADDLE_CONFIGS.length; i++) {
+          const cfg = PADDLE_CONFIGS[i];
+          const armGroup = new THREE.Group();
+          armGroup.rotation.y = cfg.baseAngle;
+
+          const paddleMesh = new THREE.Mesh(paddleGeo, paddleMat);
+          paddleMesh.position.set(PADDLE_R_MID, PADDLE_Y_LOCAL, 0);
+          paddleMesh.rotation.order = 'YXZ';
+          paddleMesh.rotation.y = cfg.yaw;
+          paddleMesh.rotation.x = PADDLE_TILT_X;
+
+          const topEdge = new THREE.Mesh(paddleEdgeGeo, chromeMat);
+          topEdge.position.y = PADDLE_HALF_Y;
+          paddleMesh.add(topEdge);
+
+          armGroup.add(paddleMesh);
+          rotorGroup.add(armGroup);
+        }
+
+        /* --- E. 第五代「星球大戰光劍」明亮白光中央推珠管、升降入球活門與發光推桿 --- */
+        const centralTubeH = LIFT_TOP_Y - TUBE_GATE_TOP_Y;
+        const centralTubeMidY = TUBE_GATE_TOP_Y + centralTubeH * 0.5;
+        const centralTube = new THREE.Mesh(
+          new THREE.CylinderGeometry(CENTRAL_TUBE_OUTER_R, CENTRAL_TUBE_OUTER_R, centralTubeH, 28, 1, true),
+          clearTubeMat
+        );
+        centralTube.position.set(0, centralTubeMidY, 0);
+        centralTube.renderOrder = 3;
+        machineGroup.add(centralTube);
+
+        saberTubeAuraMat = new THREE.MeshBasicMaterial({
+          color: 0xdcf0ff,
+          transparent: true,
+          opacity: 0.16,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const saberTubeAura = new THREE.Mesh(
+          new THREE.CylinderGeometry(CENTRAL_TUBE_OUTER_R + 0.035, CENTRAL_TUBE_OUTER_R + 0.035, centralTubeH + 0.88, 24, 1, true),
+          saberTubeAuraMat
+        );
+        saberTubeAura.position.set(0, POCKET_FLOOR_Y + (LIFT_TOP_Y - POCKET_FLOOR_Y) * 0.5, 0);
+        saberTubeAura.renderOrder = 4;
+        machineGroup.add(saberTubeAura);
+
+        const stripGeo = new THREE.CylinderGeometry(0.012, 0.012, centralTubeH, 8);
+        const stripMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        for (const sx of [-1, 1]) {
+          const ledStrip = new THREE.Mesh(stripGeo, stripMat);
+          ledStrip.position.set(sx * (CENTRAL_TUBE_OUTER_R - 0.015), centralTubeMidY, 0);
+          machineGroup.add(ledStrip);
+        }
+
+        const tubeBottomRim = new THREE.Mesh(
+          new THREE.TorusGeometry(CENTRAL_TUBE_OUTER_R + 0.008, 0.016, 10, 32),
+          chromeMat
+        );
+        tubeBottomRim.rotation.x = Math.PI / 2;
+        tubeBottomRim.position.set(0, TUBE_GATE_TOP_Y, 0);
+        machineGroup.add(tubeBottomRim);
+
+        const gateHeight = TUBE_GATE_TOP_Y - ROTOR_DISC_TOP_Y + 0.02;
+        intakeGateGroup = new THREE.Group();
+        intakeGateGroup.position.set(0, ROTOR_DISC_TOP_Y, 0);
+        machineGroup.add(intakeGateGroup);
+
+        const gateSleeveMat = new THREE.MeshPhysicalMaterial({
+          color: 0xe6f2ff,
+          roughness: 0.12,
+          metalness: 0.12,
+          transparent: true,
+          opacity: 0.32,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const gateSleeve = new THREE.Mesh(
+          new THREE.CylinderGeometry(CENTRAL_TUBE_OUTER_R + 0.018, CENTRAL_TUBE_OUTER_R + 0.018, gateHeight, 28, 1, true),
+          gateSleeveMat
+        );
+        gateSleeve.position.y = gateHeight * 0.5;
+        gateSleeve.renderOrder = 3;
+        intakeGateGroup.add(gateSleeve);
+
+        const gateLowerRing = new THREE.Mesh(
+          new THREE.TorusGeometry(CENTRAL_TUBE_OUTER_R + 0.022, 0.015, 10, 32),
+          chromeMat
+        );
+        gateLowerRing.rotation.x = Math.PI / 2;
+        gateLowerRing.position.y = 0.015;
+        intakeGateGroup.add(gateLowerRing);
+
+        const gateUpperRing = new THREE.Mesh(
+          new THREE.TorusGeometry(CENTRAL_TUBE_OUTER_R + 0.022, 0.015, 10, 32),
+          chromeMat
+        );
+        gateUpperRing.rotation.x = Math.PI / 2;
+        gateUpperRing.position.y = gateHeight - 0.015;
+        intakeGateGroup.add(gateUpperRing);
+
+        plungerGroup = new THREE.Group();
+        plungerGroup.position.set(0, LIFT_START_Y - BALL_RADIUS - 0.04, 0);
+        machineGroup.add(plungerGroup);
+
+        const plungerCup = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.145, 0.08, 24), whiteBodyMat);
+        plungerGroup.add(plungerCup);
+
+        plungerGlowMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: 0xffffff,
+          emissiveIntensity: 1.6,
+          roughness: 0.1
+        });
+        const plungerGlowRing = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.022, 10, 28), plungerGlowMat);
+        plungerGlowRing.rotation.x = Math.PI / 2;
+        plungerGlowRing.position.y = 0.036;
+        plungerGroup.add(plungerGlowRing);
+
+        const saberLen = 4.65;
+        saberCoreMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.96
+        });
+        const saberCore = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.105, 0.105, saberLen, 24),
+          saberCoreMat
+        );
+        saberCore.position.y = -saberLen * 0.5 - 0.02;
+        plungerGroup.add(saberCore);
+
+        saberInnerAuraMat = new THREE.MeshBasicMaterial({
+          color: 0xe6f5ff,
+          transparent: true,
+          opacity: 0.52,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const saberInnerAura = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.175, 0.175, saberLen, 24),
+          saberInnerAuraMat
+        );
+        saberInnerAura.position.y = -saberLen * 0.5 - 0.02;
+        saberInnerAura.renderOrder = 4;
+        plungerGroup.add(saberInnerAura);
+
+        saberOuterAuraMat = new THREE.MeshBasicMaterial({
+          color: 0x93d5ff,
+          transparent: true,
+          opacity: 0.24,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const saberOuterAura = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.285, 0.285, saberLen, 24),
+          saberOuterAuraMat
+        );
+        saberOuterAura.position.y = -saberLen * 0.5 - 0.02;
+        saberOuterAura.renderOrder = 4;
+        plungerGroup.add(saberOuterAura);
+
+        const haloTex = createSaberHaloTexture();
+        saberHaloMat = new THREE.MeshBasicMaterial({
+          map: haloTex,
+          color: 0xdff2ff,
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const haloPlane1 = new THREE.Mesh(new THREE.PlaneGeometry(0.95, saberLen), saberHaloMat);
+        haloPlane1.position.y = -saberLen * 0.5 - 0.02;
+        haloPlane1.renderOrder = 6;
+        plungerGroup.add(haloPlane1);
+
+        const haloPlane2 = new THREE.Mesh(new THREE.PlaneGeometry(0.95, saberLen), saberHaloMat);
+        haloPlane2.rotation.y = Math.PI / 2;
+        haloPlane2.position.y = -saberLen * 0.5 - 0.02;
+        haloPlane2.renderOrder = 6;
+        plungerGroup.add(haloPlane2);
+
+        saberLightLow = new THREE.PointLight(0xeef8ff, 1.35, 6.2);
+        saberLightLow.position.set(0, 2.85, 0.12);
+        machineGroup.add(saberLightLow);
+
+        saberLightHigh = new THREE.PointLight(0xffffff, 1.1, 6.2);
+        saberLightHigh.position.set(0, 4.75, 0.12);
+        machineGroup.add(saberLightHigh);
+
+        /* --- F. 左右雙貼球弧形透明收球槽 ＋ 兩側高亮白色發光外拱燈條 --- */
+        buildExitCurves();
+
+        const regChuteMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(regularChuteCurve, 72, BALL_RADIUS + 0.048, 22, false),
+          clearTubeMat
+        );
+        regChuteMesh.renderOrder = 4;
+        machineGroup.add(regChuteMesh);
+
+        const specChuteMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(specialChuteCurve, 72, BALL_RADIUS + 0.048, 22, false),
+          clearTubeMat
+        );
+        specChuteMesh.renderOrder = 4;
+        machineGroup.add(specChuteMesh);
+
+        for (const side of [-1, 1]) {
+          const glowArcPts = [];
+          const glowR = ARC_TRACK_R + 0.16;
+          for (let i = 0; i <= 24; i++) {
+            const phi = 0.24 + (ARC_SLOT_BOTTOM_PHI - 0.04 - 0.24) * (i / 24);
+            glowArcPts.push(new THREE.Vector3(
+              side * glowR * Math.sin(phi),
+              CHAMBER_CENTER.y + glowR * Math.cos(phi),
+              -0.06
+            ));
+          }
+          const glowCurve = new THREE.CatmullRomCurve3(glowArcPts);
+          const glowRail = new THREE.Mesh(
+            new THREE.TubeGeometry(glowCurve, 48, 0.062, 12, false),
+            archGlowMat
+          );
+          machineGroup.add(glowRail);
+
+          const clampTs = [0.24, 0.56, 0.88];
+          for (const t of clampTs) {
+            const curve = side === -1 ? regularChuteCurve : specialChuteCurve;
+            const pos = curve.getPointAt(t);
+            const tan = curve.getTangentAt(t);
+            const clamp = new THREE.Mesh(
+              new THREE.TorusGeometry(BALL_RADIUS + 0.058, 0.017, 10, 24),
+              side === 1 ? goldAccentMat : chromeMat
+            );
+            clamp.position.copy(pos);
+            clamp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tan);
+            machineGroup.add(clamp);
+          }
+        }
+      }
+
+      /* =========================================================================
+       * 9. 建立 49 顆彩球並整齊排入頂部五列存球架（1–10、11–20、21–30、31–40、41–49）
+       * ========================================================================= */
+      function createAllBalls() {
+        const sphereGeo = new THREE.SphereGeometry(BALL_RADIUS, 28, 20);
+        for (let num = 1; num <= 49; num++) {
+          const tex = createBallTexture(num);
+          const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: 0.22,
+            metalness: 0.06
+          });
+          const mesh = new THREE.Mesh(sphereGeo, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          scene.add(mesh);
+
+          balls.push({
+            number: num,
+            colorKey: getBallColorKey(num),
+            mesh,
+            pos: new THREE.Vector3(),
+            vel: new THREE.Vector3(),
+            angVel: new THREE.Vector3(),
+            inLoader: true,
+            inChamber: false,
+            loaderCol: Math.floor((num - 1) / 10),
+            loaderRow: (num - 1) % 10,
+            dropDelay: 0,
+            settledSlot: -1,
+            pocketDwell: 0
+          });
+        }
+      }
+
+      function placeAllBallsInChamber() {
+        drawnRegular = [];
+        drawnSpecial = null;
+        activeBall = null;
+        currentDrawIndex = 0;
+        seekElapsed = 0;
+        mixWindDownAnnounced = false;
+        gateOpenAmount = 0;
+        loaderGateOpen = 0;
+
+        rotorAngle = Math.random() * Math.PI * 2;
+        if (rotorGroup) rotorGroup.rotation.y = rotorAngle;
+        if (intakeGateGroup) intakeGateGroup.position.y = ROTOR_DISC_TOP_Y;
+        if (loaderGateGroup) loaderGateGroup.rotation.x = 0;
+
+        for (let i = 0; i < balls.length; i++) {
+          const b = balls[i];
+          const col = Math.floor((b.number - 1) / 10);
+          const row = (b.number - 1) % 10;
+          const x = (col - 2) * LOADER_COL_SPACING;
+          const y = LOADER_BOTTOM_Y + row * LOADER_ROW_SPACING;
+          const z = LOADER_Z;
+
+          b.loaderCol = col;
+          b.loaderRow = row;
+          b.dropDelay = 0.015 * row + Math.random() * 0.025;
+          b.pos.set(x, y, z);
+          b.vel.set(0, 0, 0);
+          b.angVel.set(0, 0, 0);
+          b.inLoader = true;
+          b.inChamber = false;
+          b.settledSlot = -1;
+          b.pocketDwell = 0;
+
+          b.mesh.position.copy(b.pos);
+          b.mesh.quaternion.copy(identityQuat);
+        }
+      }
+
+      /* =========================================================================
+       * 10. 攪珠艙 3D 剛體物理引擎
+       * ========================================================================= */
+      const tmpDelta = new THREE.Vector3();
+      const tmpAxis = new THREE.Vector3();
+      const tmpQuat = new THREE.Quaternion();
+      const INV_INERTIA_FACTOR = 1.0 / (0.4 * BALL_RADIUS);
+
+      function resolveSurfaceContact(b, nx, ny, nz, vpx, vpy, vpz, restitution, mu, playAudio) {
+        const rx = -nx * BALL_RADIUS;
+        const ry = -ny * BALL_RADIUS;
+        const rz = -nz * BALL_RADIUS;
+
+        const vcx = b.vel.x + (b.angVel.y * rz - b.angVel.z * ry);
+        const vcy = b.vel.y + (b.angVel.z * rx - b.angVel.x * rz);
+        const vcz = b.vel.z + (b.angVel.x * ry - b.angVel.y * rx);
+
+        const rvx = vcx - vpx;
+        const rvy = vcy - vpy;
+        const rvz = vcz - vpz;
+
+        const vn = rvx * nx + rvy * ny + rvz * nz;
+        if (vn >= 0) return;
+
+        const e = (-vn < 0.65) ? 0 : restitution;
+        const jn = -(1 + e) * vn;
+
+        b.vel.x += jn * nx;
+        b.vel.y += jn * ny;
+        b.vel.z += jn * nz;
+
+        if (playAudio && -vn > 1.8) {
+          audioEngine.playBallTap((-vn - 1.5) * 0.22);
+        }
+
+        const vtx = rvx - vn * nx;
+        const vty = rvy - vn * ny;
+        const vtz = rvz - vn * nz;
+        const vtLen = Math.hypot(vtx, vty, vtz);
+
+        if (vtLen > 0.0001) {
+          const invVt = 1 / vtLen;
+          const tx = vtx * invVt;
+          const ty = vty * invVt;
+          const tz = vtz * invVt;
+
+          const maxJt = mu * jn;
+          const jt = Math.max(-maxJt, Math.min(maxJt, -vtLen / 3.5));
+
+          const jx = jt * tx;
+          const jy = jt * ty;
+          const jz = jt * tz;
+
+          b.vel.x += jx;
+          b.vel.y += jy;
+          b.vel.z += jz;
+
+          b.angVel.x += (-(ny * jz - nz * jy)) * INV_INERTIA_FACTOR;
+          b.angVel.y += (-(nz * jx - nx * jz)) * INV_INERTIA_FACTOR;
+          b.angVel.z += (-(nx * jy - ny * jx)) * INV_INERTIA_FACTOR;
+        }
+      }
+
+      function collideBallWithMeridionalSegment(b, rA, yA, rB, yB, vTanFactor, restitution, mu, playAudio) {
+        const dx = b.pos.x - CHAMBER_CENTER.x;
+        const dz = b.pos.z - CHAMBER_CENTER.z;
+        const r = Math.hypot(dx, dz);
+        const y = b.pos.y;
+
+        const sr = rB - rA;
+        const sy = yB - yA;
+        const lenSq = sr * sr + sy * sy;
+        if (lenSq < 0.0000001) return;
+
+        let t = ((r - rA) * sr + (y - yA) * sy) / lenSq;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+
+        const qr = rA + sr * t;
+        const qy = yA + sy * t;
+        const er = r - qr;
+        const ey = y - qy;
+        const distSq = er * er + ey * ey;
+
+        const sideDot = er * (-sy) + ey * sr;
+        if (sideDot >= 0 && distSq >= BALL_RADIUS * BALL_RADIUS) return;
+        if (sideDot < 0 && (t <= 0.001 || t >= 0.999 || distSq > BALL_RADIUS * BALL_RADIUS * 1.44)) return;
+
+        let nr, ny, pen;
+        const dist = Math.sqrt(distSq);
+        if (sideDot >= 0 && dist > 0.00001) {
+          nr = er / dist;
+          ny = ey / dist;
+          pen = BALL_RADIUS - dist;
+        } else {
+          const segLen = Math.sqrt(lenSq);
+          nr = -sy / segLen;
+          ny = sr / segLen;
+          pen = BALL_RADIUS + dist;
+        }
+
+        let nx = 0;
+        let nz = 0;
+        if (r > 0.0001) {
+          nx = nr * (dx / r);
+          nz = nr * (dz / r);
+        } else {
+          ny = 1;
+        }
+
+        b.pos.x += nx * pen;
+        b.pos.y += ny * pen;
+        b.pos.z += nz * pen;
+
+        const vpx = vTanFactor > 0 ? rotorSpeed * dz * vTanFactor : 0;
+        const vpz = vTanFactor > 0 ? -rotorSpeed * dx * vTanFactor : 0;
+        resolveSurfaceContact(b, nx, ny, nz, vpx, 0, vpz, restitution, mu, playAudio);
+      }
+
+      function resolveRotatingPaddles(chamberBalls, playAudio, paddleRestitution) {
+        const cosT = Math.cos(PADDLE_TILT_X);
+        const sinT = Math.sin(PADDLE_TILT_X);
+        const maxPaddleReachY = ROTOR_Y + PADDLE_Y_LOCAL + PADDLE_HALF_Y + BALL_RADIUS + 0.14;
+
+        for (let p = 0; p < PADDLE_CONFIGS.length; p++) {
+          const cfg = PADDLE_CONFIGS[p];
+          const phi = rotorAngle + cfg.baseAngle;
+          const cosP = Math.cos(phi);
+          const sinP = Math.sin(phi);
+          const cosY = Math.cos(cfg.yaw);
+          const sinY = Math.sin(cfg.yaw);
+
+          for (let i = 0; i < chamberBalls.length; i++) {
+            const b = chamberBalls[i];
+            if (b.pos.y > maxPaddleReachY) continue;
+
+            const wx = b.pos.x - CHAMBER_CENTER.x;
+            const wy = b.pos.y - ROTOR_Y;
+            const wz = b.pos.z - CHAMBER_CENTER.z;
+
+            const x3 = wx * cosP - wz * sinP;
+            const z3 = wx * sinP + wz * cosP;
+
+            const x2 = x3 - PADDLE_R_MID;
+            const y2 = wy - PADDLE_Y_LOCAL;
+            const z2 = z3;
+
+            const x1 = x2 * cosY - z2 * sinY;
+            const z1 = x2 * sinY + z2 * cosY;
+
+            const px = x1;
+            const py = y2 * cosT + z1 * sinT;
+            const pz = -y2 * sinT + z1 * cosT;
+
+            if (
+              Math.abs(px) > PADDLE_HALF_X + BALL_RADIUS ||
+              Math.abs(py) > PADDLE_HALF_Y + BALL_RADIUS ||
+              Math.abs(pz) > PADDLE_HALF_Z + BALL_RADIUS
+            ) {
+              continue;
+            }
+
+            const cx = px < -PADDLE_HALF_X ? -PADDLE_HALF_X : (px > PADDLE_HALF_X ? PADDLE_HALF_X : px);
+            const cy = py < -PADDLE_HALF_Y ? -PADDLE_HALF_Y : (py > PADDLE_HALF_Y ? PADDLE_HALF_Y : py);
+            const cz = pz < -PADDLE_HALF_Z ? -PADDLE_HALF_Z : (pz > PADDLE_HALF_Z ? PADDLE_HALF_Z : pz);
+
+            const dx = px - cx;
+            const dy = py - cy;
+            const dz = pz - cz;
+            const distSq = dx * dx + dy * dy + dz * dz;
+
+            if (distSq >= BALL_RADIUS * BALL_RADIUS) continue;
+
+            let nlx, nly, nlz, pen;
+            if (distSq > 0.0000001) {
+              const dist = Math.sqrt(distSq);
+              nlx = dx / dist;
+              nly = dy / dist;
+              nlz = dz / dist;
+              pen = BALL_RADIUS - dist;
+            } else {
+              nlx = 0;
+              nly = 0;
+              nlz = (pz <= 0) ? -1 : 1;
+              pen = BALL_RADIUS + (PADDLE_HALF_Z - Math.abs(pz));
+            }
+
+            const ny1 = nly * cosT - nlz * sinT;
+            const nz1 = nly * sinT + nlz * cosT;
+            const nx1 = nlx;
+
+            const nx2 = nx1 * cosY + nz1 * sinY;
+            const nz2 = -nx1 * sinY + nz1 * cosY;
+
+            const nwx = nx2 * cosP + nz2 * sinP;
+            const nwy = ny1;
+            const nwz = -nx2 * sinP + nz2 * cosP;
+
+            b.pos.x += nwx * pen;
+            b.pos.y += nwy * pen;
+            b.pos.z += nwz * pen;
+
+            const rcx = (b.pos.x - nwx * BALL_RADIUS) - CHAMBER_CENTER.x;
+            const rcz = (b.pos.z - nwz * BALL_RADIUS) - CHAMBER_CENTER.z;
+            const vpx = rotorSpeed * rcz;
+            const vpz = -rotorSpeed * rcx;
+
+            resolveSurfaceContact(b, nwx, nwy, nwz, vpx, 0, vpz, paddleRestitution, 0.36, playAudio);
+          }
+        }
+      }
+
+      function stepChamberPhysics(dt, isAgitating, playAudio, isPocketOpen, isWindingDown = false) {
+        const subSteps = rotorSpeed > 11.0 ? 6 : (rotorSpeed > 7.5 ? 5 : 4);
+        const solverIterations = 3;
+        const subDt = dt / subSteps;
+        const maxDistFromCenter = CHAMBER_INNER_R - BALL_RADIUS;
+        const minTubeDist = CENTRAL_TUBE_OUTER_R + BALL_RADIUS + 0.008;
+        const minBallDist = BALL_RADIUS * 2.002;
+        const minBallDistSq = minBallDist * minBallDist;
+        const maxSpeed = isPocketOpen ? 9.5 : (isWindingDown ? 12.2 : 21.0);
+        const maxSpeedSq = maxSpeed * maxSpeed;
+        const maxAngSpeedSq = 55.0 * 55.0;
+        const paddleRestitution = isPocketOpen ? 0.36 : (isWindingDown ? 0.56 : 0.86);
+        const ballRestitution = !isAgitating ? 0.22 : (isPocketOpen ? 0.44 : (isWindingDown ? 0.60 : 0.78));
+
+        const chamberBalls = balls.filter(b => b.inChamber);
+        const count = chamberBalls.length;
+
+        for (let s = 0; s < subSteps; s++) {
+          rotorAngle += rotorSpeed * subDt;
+
+          const linDamp = !isAgitating ? 0.985 : (isPocketOpen ? 0.9942 : (isWindingDown ? 0.9968 : 0.9994));
+          const angDamp = !isAgitating ? 0.96 : (isPocketOpen ? 0.990 : 0.996);
+
+          for (let i = 0; i < count; i++) {
+            const b = chamberBalls[i];
+            b.vel.y -= GRAVITY * subDt;
+            b.vel.multiplyScalar(linDamp);
+            b.angVel.multiplyScalar(angDamp);
+            b.pos.addScaledVector(b.vel, subDt);
+          }
+
+          resolveRotatingPaddles(chamberBalls, playAudio, paddleRestitution);
+
+          for (let iter = 0; iter < solverIterations; iter++) {
+            const allowAudio = playAudio && (iter === 0);
+
+            for (let i = 0; i < count; i++) {
+              const a = chamberBalls[i];
+              for (let j = i + 1; j < count; j++) {
+                const b = chamberBalls[j];
+                const dx = b.pos.x - a.pos.x;
+                const dy = b.pos.y - a.pos.y;
+                const dz = b.pos.z - a.pos.z;
+                const dSq = dx * dx + dy * dy + dz * dz;
+
+                if (dSq < minBallDistSq && dSq > 0.0000001) {
+                  const d = Math.sqrt(dSq);
+                  const nx = dx / d;
+                  const ny = dy / d;
+                  const nz = dz / d;
+                  const overlap = (minBallDist - d) * 0.5;
+
+                  a.pos.x -= nx * overlap;
+                  a.pos.y -= ny * overlap;
+                  a.pos.z -= nz * overlap;
+                  b.pos.x += nx * overlap;
+                  b.pos.y += ny * overlap;
+                  b.pos.z += nz * overlap;
+
+                  const rAx = nx * BALL_RADIUS;
+                  const rAy = ny * BALL_RADIUS;
+                  const rAz = nz * BALL_RADIUS;
+
+                  const vAx = a.vel.x + (a.angVel.y * rAz - a.angVel.z * rAy);
+                  const vAy = a.vel.y + (a.angVel.z * rAx - a.angVel.x * rAz);
+                  const vAz = a.vel.z + (a.angVel.x * rAy - a.angVel.y * rAx);
+
+                  const vBx = b.vel.x - (b.angVel.y * rAz - b.angVel.z * rAy);
+                  const vBy = b.vel.y - (b.angVel.z * rAx - b.angVel.x * rAz);
+                  const vBz = b.vel.z - (b.angVel.x * rAy - b.angVel.y * rAx);
+
+                  const rvx = vBx - vAx;
+                  const rvy = vBy - vAy;
+                  const rvz = vBz - vAz;
+                  const vn = rvx * nx + rvy * ny + rvz * nz;
+
+                  if (vn < 0) {
+                    const e = (-vn < 0.6) ? 0 : ballRestitution;
+                    const jn = -(1 + e) * vn * 0.5;
+
+                    a.vel.x -= jn * nx;
+                    a.vel.y -= jn * ny;
+                    a.vel.z -= jn * nz;
+                    b.vel.x += jn * nx;
+                    b.vel.y += jn * ny;
+                    b.vel.z += jn * nz;
+
+                    if (allowAudio && -vn > 1.85) {
+                      audioEngine.playBallTap((-vn - 1.6) * 0.2);
+                    }
+
+                    const vtx = rvx - vn * nx;
+                    const vty = rvy - vn * ny;
+                    const vtz = rvz - vn * nz;
+                    const vtLen = Math.hypot(vtx, vty, vtz);
+
+                    if (vtLen > 0.0001) {
+                      const invVt = 1 / vtLen;
+                      const tx = vtx * invVt;
+                      const ty = vty * invVt;
+                      const tz = vtz * invVt;
+
+                      const maxJt = 0.24 * jn;
+                      const jt = Math.max(-maxJt, Math.min(maxJt, -vtLen / 7.0));
+                      const jx = jt * tx;
+                      const jy = jt * ty;
+                      const jz = jt * tz;
+
+                      a.vel.x -= jx;
+                      a.vel.y -= jy;
+                      a.vel.z -= jz;
+                      b.vel.x += jx;
+                      b.vel.y += jy;
+                      b.vel.z += jz;
+
+                      const dwx = (-(ny * jz - nz * jy)) * INV_INERTIA_FACTOR;
+                      const dwy = (-(nz * jx - nx * jz)) * INV_INERTIA_FACTOR;
+                      const dwz = (-(nx * jy - ny * jx)) * INV_INERTIA_FACTOR;
+
+                      a.angVel.x += dwx;
+                      a.angVel.y += dwy;
+                      a.angVel.z += dwz;
+                      b.angVel.x += dwx;
+                      b.angVel.y += dwy;
+                      b.angVel.z += dwz;
+                    }
+                  }
+                }
+              }
+            }
+
+            for (let i = 0; i < count; i++) {
+              const b = chamberBalls[i];
+              const dxAxis = b.pos.x - CHAMBER_CENTER.x;
+              const dzAxis = b.pos.z - CHAMBER_CENTER.z;
+              const rAxis = Math.hypot(dxAxis, dzAxis);
+
+              if (isPocketOpen) {
+                if (b.pos.y < ROTOR_DISC_TOP_Y + BALL_RADIUS + 0.16 && rAxis < ROTOR_DISC_R + BALL_RADIUS + 0.08) {
+                  collideBallWithMeridionalSegment(
+                    b, POCKET_R_TOP, ROTOR_DISC_TOP_Y, ROTOR_DISC_R, ROTOR_DISC_TOP_Y,
+                    1.0, 0.30, 0.38, allowAudio
+                  );
+                  collideBallWithMeridionalSegment(
+                    b, POCKET_R_BOTTOM, POCKET_FLOOR_Y, POCKET_R_TOP, ROTOR_DISC_TOP_Y,
+                    0.0, 0.14, 0.42, allowAudio
+                  );
+                  collideBallWithMeridionalSegment(
+                    b, 0.0, POCKET_FLOOR_Y, POCKET_R_BOTTOM, POCKET_FLOOR_Y,
+                    0.0, 0.08, 0.55, allowAudio
+                  );
+                }
+
+                const dxTube = b.pos.x - CHAMBER_CENTER.x;
+                const dzTube = b.pos.z - CHAMBER_CENTER.z;
+                const rTube = Math.hypot(dxTube, dzTube);
+                if (b.pos.y >= TUBE_GATE_TOP_Y) {
+                  if (rTube < minTubeDist) {
+                    const nx = rTube > 0.0001 ? dxTube / rTube : 1;
+                    const nz = rTube > 0.0001 ? dzTube / rTube : 0;
+                    b.pos.x = CHAMBER_CENTER.x + nx * minTubeDist;
+                    b.pos.z = CHAMBER_CENTER.z + nz * minTubeDist;
+                    resolveSurfaceContact(b, nx, 0, nz, 0, 0, 0, 0.62, 0.22, allowAudio);
+                  }
+                } else if (b.pos.y > TUBE_GATE_TOP_Y - BALL_RADIUS - 0.03 && rTube < minTubeDist) {
+                  if (rTube < CENTRAL_TUBE_OUTER_R) {
+                    const ceilingY = TUBE_GATE_TOP_Y - BALL_RADIUS;
+                    if (b.pos.y > ceilingY) {
+                      b.pos.y = ceilingY;
+                      resolveSurfaceContact(b, 0, -1, 0, 0, 0, 0, 0.45, 0.22, allowAudio);
+                    }
+                  } else {
+                    const drRim = rTube - CENTRAL_TUBE_OUTER_R;
+                    const dyRim = b.pos.y - TUBE_GATE_TOP_Y;
+                    const dRimSq = drRim * drRim + dyRim * dyRim;
+                    if (dRimSq < BALL_RADIUS * BALL_RADIUS && dRimSq > 0.000001) {
+                      const dRim = Math.sqrt(dRimSq);
+                      const nr = drRim / dRim;
+                      const ny = dyRim / dRim;
+                      const pen = BALL_RADIUS - dRim;
+                      const nx = nr * (dxTube / rTube);
+                      const nz = nr * (dzTube / rTube);
+                      b.pos.x += nx * pen;
+                      b.pos.y += ny * pen;
+                      b.pos.z += nz * pen;
+                      resolveSurfaceContact(b, nx, ny, nz, 0, 0, 0, 0.55, 0.22, allowAudio);
+                    }
+                  }
+                }
+              } else {
+                const discSurfaceY = ROTOR_DISC_TOP_Y + BALL_RADIUS;
+                if (rAxis < ROTOR_DISC_R + BALL_RADIUS * 0.5 && b.pos.y < discSurfaceY) {
+                  b.pos.y = discSurfaceY;
+                  const vDiscX = rotorSpeed * dzAxis;
+                  const vDiscZ = -rotorSpeed * dxAxis;
+                  resolveSurfaceContact(b, 0, 1, 0, vDiscX, 0, vDiscZ, isAgitating ? 0.45 : 0.12, 0.36, allowAudio);
+                }
+
+                if (rAxis < minTubeDist && b.pos.y > 1.75) {
+                  const nx = rAxis > 0.0001 ? dxAxis / rAxis : 1;
+                  const nz = rAxis > 0.0001 ? dzAxis / rAxis : 0;
+                  const pen = minTubeDist - rAxis;
+                  b.pos.x = CHAMBER_CENTER.x + nx * minTubeDist;
+                  b.pos.z = CHAMBER_CENTER.z + nz * minTubeDist;
+                  if (pen > 0.06) {
+                    b.pos.y = Math.max(b.pos.y, discSurfaceY);
+                    b.vel.x = nx * Math.max(1.2, Math.min(2.6, b.vel.x * nx + 1.4));
+                    b.vel.z = nz * Math.max(1.2, Math.min(2.6, b.vel.z * nz + 1.4));
+                    b.vel.y = Math.max(b.vel.y, 0.8);
+                  } else {
+                    resolveSurfaceContact(b, nx, 0, nz, 0, 0, 0, isAgitating ? 0.62 : 0.15, 0.22, allowAudio);
+                  }
+                }
+              }
+
+              tmpDelta.subVectors(b.pos, CHAMBER_CENTER);
+              const distFromCenter = tmpDelta.length();
+              if (distFromCenter > maxDistFromCenter && distFromCenter > 0.0001) {
+                const invD = 1 / distFromCenter;
+                const nx = -tmpDelta.x * invD;
+                const ny = -tmpDelta.y * invD;
+                const nz = -tmpDelta.z * invD;
+                b.pos.x = CHAMBER_CENTER.x + tmpDelta.x * invD * maxDistFromCenter;
+                b.pos.y = CHAMBER_CENTER.y + tmpDelta.y * invD * maxDistFromCenter;
+                b.pos.z = CHAMBER_CENTER.z + tmpDelta.z * invD * maxDistFromCenter;
+                resolveSurfaceContact(b, nx, ny, nz, 0, 0, 0, isAgitating ? 0.62 : 0.14, 0.22, allowAudio);
+              }
+            }
+          }
+
+          for (let i = 0; i < count; i++) {
+            const b = chamberBalls[i];
+            const speedSq = b.vel.lengthSq();
+            if (speedSq > maxSpeedSq) {
+              b.vel.multiplyScalar(maxSpeed / Math.sqrt(speedSq));
+            }
+            const angSq = b.angVel.lengthSq();
+            if (angSq > maxAngSpeedSq) {
+              b.angVel.multiplyScalar(50.0 / Math.sqrt(angSq));
+            }
+            const angSpeed = b.angVel.length();
+            if (angSpeed > 0.001) {
+              tmpAxis.copy(b.angVel).multiplyScalar(1 / angSpeed);
+              tmpQuat.setFromAxisAngle(tmpAxis, angSpeed * subDt);
+              b.mesh.quaternion.premultiply(tmpQuat);
+              b.mesh.quaternion.normalize();
+            }
+          }
+        }
+
+        if (rotorGroup) {
+          rotorGroup.rotation.y = rotorAngle;
+        }
+
+        let capturedCandidate = null;
+        for (let i = 0; i < count; i++) {
+          const b = chamberBalls[i];
+          b.mesh.position.copy(b.pos);
+
+          if (isPocketOpen) {
+            const rPocket = Math.hypot(b.pos.x - CHAMBER_CENTER.x, b.pos.z - CHAMBER_CENTER.z);
+            if (rPocket < 0.138 && b.pos.y < LIFT_START_Y + 0.135 && b.vel.y < 2.2) {
+              b.pocketDwell += dt;
+              if (b.pocketDwell >= 0.055) {
+                if (!capturedCandidate || b.pos.y < capturedCandidate.pos.y) {
+                  capturedCandidate = b;
+                }
+              }
+            } else {
+              b.pocketDwell = Math.max(0, b.pocketDwell - dt * 4.0);
+            }
+          } else {
+            b.pocketDwell = 0;
+          }
+        }
+
+        return capturedCandidate;
+      }
+
+      function stepLoaderDrop(dt) {
+        let remainingInLoader = 0;
+        const gateClearTime = 0.16;
+
+        for (let col = 0; col < 5; col++) {
+          let prevY = -Infinity;
+          for (let row = 0; row < 10; row++) {
+            const num = col * 10 + row + 1;
+            if (num > 49) continue;
+            const b = balls[num - 1];
+            if (!b.inLoader) continue;
+
+            remainingInLoader++;
+            if (stateTimer > gateClearTime + b.dropDelay) {
+              b.vel.y -= GRAVITY * dt;
+              b.pos.y += b.vel.y * dt;
+
+              if (prevY > -900 && b.pos.y < prevY + BALL_RADIUS * 2.01) {
+                b.pos.y = prevY + BALL_RADIUS * 2.01;
+                b.vel.y = Math.max(b.vel.y, -4.5);
+              }
+
+              if (b.pos.y <= LOADER_GATE_Y) {
+                b.inLoader = false;
+                b.inChamber = true;
+                b.vel.x = (Math.random() - 0.5) * 2.1;
+                b.vel.z = 0.55 + Math.random() * 1.45;
+                b.angVel.set(
+                  (Math.random() - 0.5) * 6.0,
+                  (Math.random() - 0.5) * 4.0,
+                  (Math.random() - 0.5) * 6.0
+                );
+                audioEngine.playBallTap(0.32);
+              } else {
+                b.mesh.position.copy(b.pos);
+              }
+            }
+            if (b.inLoader) {
+              prevY = b.pos.y;
+            }
+          }
+        }
+        return remainingInLoader;
+      }
+
+      /* =========================================================================
+       * 11. 逐顆出球流程狀態機
+       * ========================================================================= */
+      function getMixProfile(drawIdx) {
+        if (drawIdx === 0) {
+          return { highPowerDur: 5.2, windDownDur: 1.35, peakSpeed: 14.4 };
+        }
+        if (drawIdx === 6) {
+          return { highPowerDur: 3.8, windDownDur: 1.20, peakSpeed: 13.8 };
+        }
+        return { highPowerDur: 2.85, windDownDur: 1.05, peakSpeed: 13.2 };
+      }
+
+      function buildBallRollPath(drawIdx) {
+        if (drawIdx === 6) {
+          return new THREE.CatmullRomCurve3(buildArcChutePoints(1, ARC_SLOT_BOTTOM_PHI));
+        }
+        const targetPhi = ARC_SLOT_BOTTOM_PHI - drawIdx * ARC_SLOT_STEP_PHI;
+        return new THREE.CatmullRomCurve3(buildArcChutePoints(-1, targetPhi));
+      }
+
+      function onBallPhysicallyCaptured(ballObj) {
+        if (simState !== STATE.SEEKING || !ballObj || !ballObj.inChamber) return;
+
+        ballObj.inChamber = false;
+        ballObj.pocketDwell = 0;
+        activeBall = ballObj;
+        captureStartPos.copy(ballObj.pos);
+
+        simState = STATE.CAPTURING;
+        stateTimer = 0;
+        audioEngine.playGateClick(false);
+
+        if (currentDrawIndex < 6) {
+          setStatus(`第 ${currentDrawIndex + 1} 個正選號碼 — 彩球已落入入球口，活門關閉…`, 'active');
+        } else {
+          setStatus('特別號碼 — 彩球已落入入球口，活門關閉…', 'active');
+        }
+      }
+
+      function updateStateMachine(dt) {
+        stateTimer += dt;
+
+        const speedSlew = targetRotorSpeed > rotorSpeed ? 5.6 : 2.9;
+        rotorSpeed += (targetRotorSpeed - rotorSpeed) * Math.min(1, dt * speedSlew);
+        const speedRatio = rotorSpeed / 13.5;
+
+        const targetLoaderGate = (simState === STATE.DROPPING) ? 1.0 : 0.0;
+        loaderGateOpen += (targetLoaderGate - loaderGateOpen) * Math.min(1, dt * 12.0);
+        if (loaderGateGroup) {
+          loaderGateGroup.rotation.x = loaderGateOpen * 1.48;
+        }
+
+        const targetGateOpen = (simState === STATE.SEEKING) ? 1.0 : 0.0;
+        gateOpenAmount += (targetGateOpen - gateOpenAmount) * Math.min(1, dt * 11.0);
+        if (intakeGateGroup) {
+          const openLift = TUBE_GATE_TOP_Y - ROTOR_DISC_TOP_Y + 0.02;
+          intakeGateGroup.position.y = ROTOR_DISC_TOP_Y + gateOpenAmount * openLift;
+        }
+        if (pocketSensorMat) {
+          if (simState === STATE.SEEKING) {
+            pocketSensorMat.emissive.setHex(0xffffff);
+            pocketSensorMat.emissiveIntensity = 1.45 + Math.sin(stateTimer * 6.0) * 0.35;
+          } else if (simState === STATE.CAPTURING || simState === STATE.LIFTING) {
+            pocketSensorMat.emissive.setHex(0xffffff);
+            pocketSensorMat.emissiveIntensity = 2.0;
+          } else {
+            pocketSensorMat.emissive.setHex(0x93c5fd);
+            pocketSensorMat.emissiveIntensity = 0.45;
+          }
+        }
+
+        let targetSaber = 0.28;
+        if (simState === STATE.MIXING || simState === STATE.SEEKING) targetSaber = 0.72;
+        else if (simState === STATE.CAPTURING) targetSaber = 1.15;
+        else if (simState === STATE.LIFTING) targetSaber = 1.45;
+        else if (simState === STATE.ROLLING) targetSaber = 0.95;
+        else if (simState === STATE.DONE) targetSaber = 0.55;
+        saberPower += (targetSaber - saberPower) * Math.min(1, dt * 6.5);
+
+        const saberShimmer = 1.0 + Math.sin(stateTimer * 18.0) * 0.03;
+        const p = saberPower * saberShimmer;
+        if (saberCoreMat) saberCoreMat.opacity = Math.min(1.0, 0.55 + p * 0.45);
+        if (saberInnerAuraMat) saberInnerAuraMat.opacity = Math.min(0.85, 0.16 + p * 0.46);
+        if (saberOuterAuraMat) saberOuterAuraMat.opacity = Math.min(0.45, 0.06 + p * 0.24);
+        if (saberHaloMat) saberHaloMat.opacity = Math.min(0.95, 0.18 + p * 0.58);
+        if (saberTubeAuraMat) saberTubeAuraMat.opacity = Math.min(0.42, 0.07 + p * 0.22);
+        if (saberLightLow) saberLightLow.intensity = 0.45 + p * 1.65;
+        if (saberLightHigh) saberLightHigh.intensity = 0.35 + p * 1.45;
+
+        const desiredGateRot = (simState === STATE.IDLE || simState === STATE.DROPPING || simState === STATE.DONE)
+          ? 0
+          : (currentDrawIndex === 6 ? -0.52 : 0.52);
+        diverterGate.rotation.z += (desiredGateRot - diverterGate.rotation.z) * Math.min(1, dt * 6);
+
+        switch (simState) {
+          case STATE.IDLE: {
+            targetRotorSpeed = 0;
+            audioEngine.setMotorLevel(0, 0);
+            statusLampMat.emissive.setHex(0xff4500);
+            statusLampMat.emissiveIntensity = 1.35;
+            plungerGroup.position.y += ((LIFT_START_Y - BALL_RADIUS - 0.04) - plungerGroup.position.y) * Math.min(1, dt * 5);
+            plungerGlowMat.emissiveIntensity = 0.75;
+            break;
+          }
+
+          case STATE.DROPPING: {
+            targetRotorSpeed = 4.6;
+            audioEngine.setMotorLevel(0.45, speedRatio);
+            statusLampMat.emissive.setHex(0xff4500);
+            statusLampMat.emissiveIntensity = 1.75;
+            plungerGroup.position.y += ((LIFT_START_Y - BALL_RADIUS - 0.04) - plungerGroup.position.y) * Math.min(1, dt * 6);
+            plungerGlowMat.emissiveIntensity = 1.1;
+
+            const remaining = stepLoaderDrop(dt);
+            if (remaining === 0 && stateTimer >= 1.55) {
+              simState = STATE.MIXING;
+              stateTimer = 0;
+              mixWindDownAnnounced = false;
+              audioEngine.playGateClick(false);
+              setStatus('全部 49 顆彩球已入艙 — 攪珠機高速啟動，強力翻滾攪拌中…', 'active');
+            }
+            break;
+          }
+
+          case STATE.MIXING: {
+            const { highPowerDur, windDownDur, peakSpeed } = getMixProfile(currentDrawIndex);
+            const mixDuration = highPowerDur + windDownDur;
+            const settleSpeed = 3.9;
+
+            if (stateTimer < highPowerDur) {
+              targetRotorSpeed = peakSpeed + Math.sin(stateTimer * 3.1) * 0.60;
+              audioEngine.setMotorLevel(1.0, speedRatio);
+            } else {
+              const w = Math.min(1, (stateTimer - highPowerDur) / windDownDur);
+              const easeOut = 1 - Math.pow(1 - w, 2);
+              targetRotorSpeed = peakSpeed + (settleSpeed - peakSpeed) * easeOut;
+              audioEngine.setMotorLevel(0.95 - w * 0.35, speedRatio);
+
+              if (!mixWindDownAnnounced) {
+                mixWindDownAnnounced = true;
+                if (currentDrawIndex < 6) {
+                  setStatus(`第 ${currentDrawIndex + 1} 個正選號碼 — 攪拌減速，準備開啟入球活門…`, 'active');
+                } else {
+                  setStatus('特別號碼 — 攪拌減速，準備開啟入球活門…', 'active');
+                }
+              }
+            }
+
+            statusLampMat.emissive.setHex(0xff4500);
+            statusLampMat.emissiveIntensity = 1.65;
+            plungerGroup.position.y += ((LIFT_START_Y - BALL_RADIUS - 0.04) - plungerGroup.position.y) * Math.min(1, dt * 7);
+            plungerGlowMat.emissiveIntensity = 1.3;
+
+            if (stateTimer >= mixDuration) {
+              simState = STATE.SEEKING;
+              stateTimer = 0;
+              seekElapsed = 0;
+              mixWindDownAnnounced = false;
+              audioEngine.playGateClick(true);
+              if (currentDrawIndex < 6) {
+                setStatus(`第 ${currentDrawIndex + 1} 個正選號碼 — 入球活門已開啟，等待彩球落槽…`, 'active');
+              } else {
+                setStatus('特別號碼 — 入球活門已開啟，等待彩球落槽…', 'active');
+              }
+            }
+            break;
+          }
+
+          case STATE.SEEKING: {
+            seekElapsed += dt;
+            if (seekElapsed < 2.4) {
+              const pSeek = seekElapsed / 2.4;
+              targetRotorSpeed = (3.9 - pSeek * 1.55) + Math.sin(seekElapsed * 2.2) * 0.28;
+            } else {
+              const cycle = (seekElapsed - 2.4) % 3.4;
+              targetRotorSpeed = cycle < 2.85 ? (2.25 + Math.sin(seekElapsed * 2.0) * 0.32) : 5.1;
+            }
+            audioEngine.setMotorLevel(0.55, speedRatio);
+            statusLampMat.emissive.setHex(0xff5a1f);
+            statusLampMat.emissiveIntensity = 1.85;
+            plungerGroup.position.y += ((LIFT_START_Y - BALL_RADIUS - 0.04) - plungerGroup.position.y) * Math.min(1, dt * 8);
+            plungerGlowMat.emissiveIntensity = 1.55;
+            break;
+          }
+
+          case STATE.CAPTURING: {
+            targetRotorSpeed = 3.8;
+            audioEngine.setMotorLevel(0.58, speedRatio);
+            statusLampMat.emissive.setHex(0xff4500);
+            statusLampMat.emissiveIntensity = 1.9;
+            const duration = 0.28;
+            const t = Math.min(1, stateTimer / duration);
+            const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+            const pocketPos = new THREE.Vector3(0, LIFT_START_Y, 0);
+            activeBall.pos.lerpVectors(captureStartPos, pocketPos, ease);
+            activeBall.mesh.position.copy(activeBall.pos);
+            activeBall.mesh.rotation.y += dt * 2.2;
+
+            if (t >= 1) {
+              simState = STATE.LIFTING;
+              stateTimer = 0;
+              audioEngine.playLiftServo();
+              if (currentDrawIndex < 6) {
+                setStatus(`第 ${currentDrawIndex + 1} 個正選號碼正由中央白光推管升往左側弧形收球槽…`, 'active');
+              } else {
+                setStatus('特別號碼正由中央白光推管升往右側專用弧形槽…', 'active');
+              }
+            }
+            break;
+          }
+
+          case STATE.LIFTING: {
+            targetRotorSpeed = currentDrawIndex < 6 ? 7.0 : 2.8;
+            audioEngine.setMotorLevel(currentDrawIndex < 6 ? 0.72 : 0.35, speedRatio);
+            const liftDuration = 1.35;
+            const t = Math.min(1, stateTimer / liftDuration);
+            const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+            const curY = LIFT_START_Y + (LIFT_TOP_Y - LIFT_START_Y) * ease;
+            activeBall.pos.set(0, curY, 0);
+            activeBall.mesh.position.copy(activeBall.pos);
+            activeBall.mesh.rotation.y += dt * 1.8;
+
+            plungerGroup.position.y = curY - BALL_RADIUS - 0.04;
+            plungerGlowMat.emissiveIntensity = 2.4;
+
+            if (t >= 1) {
+              activeRollCurve = buildBallRollPath(currentDrawIndex);
+              activeRollLength = activeRollCurve.getLength();
+              activeRollDuration = 1.35 + (activeRollLength - 5.0) * 0.12;
+              activeRollDuration = Math.max(1.25, Math.min(1.95, activeRollDuration));
+              rollPrevPos.copy(activeBall.pos);
+              rollStartQuat.copy(activeBall.mesh.quaternion);
+              simState = STATE.ROLLING;
+              stateTimer = 0;
+
+              if (currentDrawIndex < 6) {
+                setStatus(`第 ${currentDrawIndex + 1} 個正選號碼正沿左側弧形收球槽滑落…`, 'active');
+              } else {
+                setStatus('特別號碼正沿右側弧形收球槽滑落至金色展示位…', 'active');
+              }
+            }
+            break;
+          }
+
+          case STATE.ROLLING: {
+            targetRotorSpeed = (currentDrawIndex === 6) ? 0.0 : 9.2;
+            audioEngine.setMotorLevel(currentDrawIndex === 6 ? 0.12 : 0.85, speedRatio);
+
+            plungerGroup.position.y += ((LIFT_START_Y - BALL_RADIUS - 0.04) - plungerGroup.position.y) * Math.min(1, dt * 4.5);
+            plungerGlowMat.emissiveIntensity = 1.35;
+
+            const t = Math.min(1, stateTimer / activeRollDuration);
+            let u;
+            if (t < 0.74) {
+              u = Math.pow(t / 0.74, 1.35) * 0.84;
+            } else if (t < 0.90) {
+              const pRoll = (t - 0.74) / 0.16;
+              u = 0.84 + (1 - Math.pow(1 - pRoll, 2.0)) * 0.16;
+            } else {
+              const pBounce = (t - 0.90) / 0.10;
+              u = 1.0 - Math.sin(pBounce * Math.PI) * (1 - pBounce) * 0.014;
+            }
+
+            const newPos = activeRollCurve.getPointAt(Math.min(1, Math.max(0, u)));
+            const moveVec = tmpDelta.subVectors(newPos, rollPrevPos);
+            const moveDist = moveVec.length();
+
+            activeBall.pos.copy(newPos);
+            activeBall.mesh.position.copy(newPos);
+
+            if (t < 0.76 && moveDist > 0.0001) {
+              tmpAxis.set(0, 0, currentDrawIndex === 6 ? -1 : 1);
+              tmpQuat.setFromAxisAngle(tmpAxis, moveDist / BALL_RADIUS);
+              activeBall.mesh.quaternion.premultiply(tmpQuat);
+              activeBall.mesh.quaternion.normalize();
+            } else {
+              const alignLerp = Math.min(1, dt * 9.5);
+              activeBall.mesh.quaternion.slerp(identityQuat, alignLerp);
+            }
+
+            rollPrevPos.copy(newPos);
+
+            if (t >= 1) {
+              activeBall.mesh.quaternion.copy(identityQuat);
+              activeBall.settledSlot = currentDrawIndex;
+
+              const isSpecial = (currentDrawIndex === 6);
+              const revealedNum = activeBall.number;
+              const revealedIdx = currentDrawIndex;
+              audioEngine.playRackSettle(isSpecial);
+              narrator.announceBall(revealedIdx, revealedNum);
+
+              if (!isSpecial) {
+                drawnRegular.push(revealedNum);
+                renderHudSlots();
+                const justDrawnNum = revealedNum;
+                const justDrawnIdx = currentDrawIndex + 1;
+                currentDrawIndex++;
+                activeBall = null;
+                simState = STATE.MIXING;
+                stateTimer = 0;
+                mixWindDownAnnounced = false;
+
+                if (currentDrawIndex < 6) {
+                  setStatus(`第 ${justDrawnIdx} 個正選號碼：${justDrawnNum} 號 — 強力攪動抽取下一顆…`, 'active');
+                } else {
+                  setStatus(`第 6 個正選號碼：${justDrawnNum} 號 — 強力攪動抽取特別號碼…`, 'active');
+                }
+              } else {
+                drawnSpecial = revealedNum;
+                renderHudSlots();
+                activeBall = null;
+                simState = STATE.DONE;
+                stateTimer = 0;
+                targetRotorSpeed = 0;
+                audioEngine.setMotorLevel(0, 0);
+                setStatus(`全部 7 顆彩球已攪出 — 特別號碼為 ${drawnSpecial} 號`, 'done');
+                showSummaryCard();
+                updateButtons();
+              }
+            }
+            break;
+          }
+
+          case STATE.DONE: {
+            targetRotorSpeed = 0;
+            audioEngine.setMotorLevel(0, 0);
+            statusLampMat.emissive.setHex(0xff4500);
+            statusLampMat.emissiveIntensity = 1.2;
+            plungerGroup.position.y += ((LIFT_START_Y - BALL_RADIUS - 0.04) - plungerGroup.position.y) * Math.min(1, dt * 5);
+            plungerGlowMat.emissiveIntensity = 0.85;
+            break;
+          }
+        }
+      }
+
+      /* =========================================================================
+       * 12. 互動鏡頭控制（支援滑鼠拖曳、觸控旋轉、滾輪／雙指縮放與一鍵重設）
+       * ========================================================================= */
+      function updateCameraPosition(dt) {
+        const smooth = Math.min(1, dt * 8.5);
+        camState.yaw += (camState.targetYaw - camState.yaw) * smooth;
+        camState.pitch += (camState.targetPitch - camState.pitch) * smooth;
+        camState.distance += (camState.targetDistance - camState.distance) * smooth;
+
+        const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        const responsiveBoost = aspect < 0.88 ? (0.88 - aspect) * 7.8 : 0;
+        const dist = camState.distance + responsiveBoost;
+
+        const cosP = Math.cos(camState.pitch);
+        camera.position.set(
+          Math.sin(camState.yaw) * cosP * dist,
+          DEFAULT_CAM.targetY + Math.sin(camState.pitch) * dist,
+          Math.cos(camState.yaw) * cosP * dist
+        );
+        camera.lookAt(0, DEFAULT_CAM.targetY, 0.0);
+      }
+
+      function setupCameraControls() {
+        let isDragging = false;
+        let lastX = 0;
+        let lastY = 0;
+        let pinchDist = 0;
+
+        function clampCameraTargets() {
+          camState.targetYaw = Math.max(-0.95, Math.min(0.95, camState.targetYaw));
+          camState.targetPitch = Math.max(-0.22, Math.min(0.55, camState.targetPitch));
+          camState.targetDistance = Math.max(7.6, Math.min(16.8, camState.targetDistance));
+        }
+
+        container.addEventListener('mousedown', (e) => {
+          if (e.button !== 0) return;
+          isDragging = true;
+          lastX = e.clientX;
+          lastY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!isDragging) return;
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          camState.targetYaw -= dx * 0.0055;
+          camState.targetPitch += dy * 0.0045;
+          clampCameraTargets();
+        });
+
+        window.addEventListener('mouseup', () => {
+          isDragging = false;
+        });
+
+        container.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          camState.targetDistance += e.deltaY * 0.0055;
+          clampCameraTargets();
+        }, { passive: false });
+
+        container.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 1) {
+            isDragging = true;
+            lastX = e.touches[0].clientX;
+            lastY = e.touches[0].clientY;
+          } else if (e.touches.length === 2) {
+            isDragging = false;
+            pinchDist = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            );
+          }
+        }, { passive: true });
+
+        container.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 1 && isDragging) {
+            const dx = e.touches[0].clientX - lastX;
+            const dy = e.touches[0].clientY - lastY;
+            lastX = e.touches[0].clientX;
+            lastY = e.touches[0].clientY;
+            camState.targetYaw -= dx * 0.0065;
+            camState.targetPitch += dy * 0.0052;
+            clampCameraTargets();
+          } else if (e.touches.length === 2) {
+            const curDist = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            );
+            if (pinchDist > 0) {
+              camState.targetDistance -= (curDist - pinchDist) * 0.015;
+              clampCameraTargets();
+            }
+            pinchDist = curDist;
+          }
+        }, { passive: true });
+
+        container.addEventListener('touchend', () => {
+          isDragging = false;
+          pinchDist = 0;
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.altKey || e.ctrlKey || e.metaKey) return;
+          const target = e.target;
+          if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+
+          const stepYaw = 0.08;
+          const stepPitch = 0.06;
+          const stepDist = 0.45;
+          switch (e.key) {
+            case 'ArrowLeft':
+              camState.targetYaw += stepYaw;
+              break;
+            case 'ArrowRight':
+              camState.targetYaw -= stepYaw;
+              break;
+            case 'ArrowUp':
+              camState.targetPitch += stepPitch;
+              break;
+            case 'ArrowDown':
+              camState.targetPitch -= stepPitch;
+              break;
+            case '+':
+            case '=':
+              camState.targetDistance -= stepDist;
+              break;
+            case '-':
+            case '_':
+              camState.targetDistance += stepDist;
+              break;
+            default:
+              return;
+          }
+          e.preventDefault();
+          clampCameraTargets();
+        });
+      }
+
+      /* =========================================================================
+       * 13. 按鈕狀態管理與操作事件（攪珠進行中嚴格禁止重抽）
+       * ========================================================================= */
+      function updateButtons() {
+        const isRunning = (
+          simState === STATE.DROPPING ||
+          simState === STATE.MIXING ||
+          simState === STATE.SEEKING ||
+          simState === STATE.CAPTURING ||
+          simState === STATE.LIFTING ||
+          simState === STATE.ROLLING
+        );
+
+        ui.btnStart.disabled = isRunning || simState === STATE.DONE;
+        ui.btnRedraw.disabled = isRunning || simState === STATE.IDLE;
+      }
+
+      function startDraw() {
+        if (simState !== STATE.IDLE) return;
+        audioEngine.ensureContext();
+        narrator.stop();
+        narrator.loadVoice();
+        hideSummaryCard();
+        simState = STATE.DROPPING;
+        stateTimer = 0;
+        mixWindDownAnnounced = false;
+        currentDrawIndex = 0;
+        audioEngine.playGateClick(true);
+        setStatus('存球架開閘 — 49 顆彩球正傾瀉落入攪珠艙…', 'active');
+        updateButtons();
+      }
+
+      function redrawAll() {
+        if (simState !== STATE.DONE) return;
+        audioEngine.ensureContext();
+        narrator.stop();
+        narrator.loadVoice();
+        hideSummaryCard();
+        placeAllBallsInChamber();
+        renderHudSlots();
+        simState = STATE.DROPPING;
+        stateTimer = 0;
+        mixWindDownAnnounced = false;
+        audioEngine.playGateClick(true);
+        setStatus('49 顆彩球已重新歸位 — 開閘放球入艙…', 'active');
+        updateButtons();
+      }
+
+      function updateVoiceButtonUI() {
+        if (!narrator.supported) {
+          ui.btnVoice.disabled = true;
+          ui.btnVoice.classList.add('opacity-45', 'cursor-not-allowed');
+          ui.voiceLabel.textContent = '旁白：不支援';
+          ui.btnVoice.setAttribute('aria-pressed', 'false');
+          ui.btnVoice.setAttribute('aria-label', '此瀏覽器不支援廣東話旁白');
+          ui.iconVoiceOn.classList.add('hidden');
+          ui.iconVoiceOff.classList.remove('hidden');
+          return;
+        }
+        const isOn = narrator.enabled;
+        ui.voiceLabel.textContent = isOn ? '旁白：開' : '旁白：關';
+        ui.btnVoice.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+        ui.btnVoice.setAttribute('aria-label', isOn ? '關閉廣東話報號旁白' : '開啟廣東話報號旁白');
+        ui.iconVoiceOn.classList.toggle('hidden', !isOn);
+        ui.iconVoiceOff.classList.toggle('hidden', isOn);
+      }
+
+      function bindUIEvents() {
+        ui.btnStart.addEventListener('click', startDraw);
+        ui.btnRedraw.addEventListener('click', redrawAll);
+
+        ui.btnCloseSummary.addEventListener('click', () => {
+          hideSummaryCard();
+        });
+
+        ui.btnResetCam.addEventListener('click', () => {
+          camState.targetYaw = DEFAULT_CAM.yaw;
+          camState.targetPitch = DEFAULT_CAM.pitch;
+          camState.targetDistance = DEFAULT_CAM.distance;
+        });
+
+        updateVoiceButtonUI();
+        ui.btnVoice.addEventListener('click', () => {
+          narrator.toggle();
+          updateVoiceButtonUI();
+        });
+
+        ui.btnAudio.addEventListener('click', () => {
+          const isOn = audioEngine.toggle();
+          ui.audioLabel.textContent = isOn ? '音效：開' : '音效：關';
+          ui.btnAudio.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+          ui.btnAudio.setAttribute('aria-label', isOn ? '關閉機械音效' : '開啟機械音效');
+          ui.iconAudioOn.classList.toggle('hidden', !isOn);
+          ui.iconAudioOff.classList.toggle('hidden', isOn);
+          if (isOn) {
+            audioEngine.ensureContext();
+          }
+        });
+      }
+
+      /* =========================================================================
+       * 14. 主初始化與動畫迴圈（訪客按下「進入模擬器」後才啟動，攪珠本身仍要再按「開始攪珠」）
+       * ========================================================================= */
+      let lastFrameTime = 0;
+
+      function onWindowResize() {
+        if (!renderer || !camera) return;
+        const w = window.innerWidth;
+        const h = Math.max(1, window.innerHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+
+      function animate(timestamp) {
+        requestAnimationFrame(animate);
+        if (!lastFrameTime) lastFrameTime = timestamp;
+        const rawDt = (timestamp - lastFrameTime) / 1000;
+        lastFrameTime = timestamp;
+        const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+        const isAgitating = (
+          simState === STATE.DROPPING ||
+          simState === STATE.MIXING ||
+          simState === STATE.SEEKING ||
+          simState === STATE.CAPTURING ||
+          simState === STATE.LIFTING ||
+          (simState === STATE.ROLLING && currentDrawIndex < 6)
+        );
+        const allowAudio = (simState !== STATE.IDLE);
+        const isPocketOpen = (simState === STATE.SEEKING && gateOpenAmount > 0.55);
+        const { highPowerDur } = getMixProfile(currentDrawIndex);
+        const isWindingDown = (simState === STATE.MIXING && stateTimer >= highPowerDur) || simState === STATE.SEEKING;
+
+        updateStateMachine(dt);
+        const capturedBall = stepChamberPhysics(dt, isAgitating, allowAudio, isPocketOpen, isWindingDown);
+        if (capturedBall && simState === STATE.SEEKING) {
+          onBallPhysicallyCaptured(capturedBall);
+        }
+        updateCameraPosition(dt);
+
+        renderer.render(scene, camera);
+      }
+
+      function canvasHasWebGL() {
+        try {
+          const probe = document.createElement('canvas');
+          const gl = probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl');
+          if (!gl) return false;
+          const lose = gl.getExtension && gl.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function showWebGLError(message) {
+        ui.errorMessage.textContent = message;
+        ui.errorBanner.classList.remove('hidden');
+        ui.errorBanner.classList.add('flex');
+        const errorTitle = document.getElementById('error-title');
+        if (errorTitle) errorTitle.focus();
+      }
+
+      function initApp() {
+        try {
+          if (typeof THREE === 'undefined') {
+            throw new Error('未能載入 Three.js 函式庫。請檢查網絡連線後重新載入。此模擬需要從網絡載入 Three.js 才能顯示 3D 畫面。');
+          }
+          if (!canvasHasWebGL()) {
+            throw new Error('此瀏覽器未能建立 WebGL 繪圖環境，因此無法顯示 3D 攪珠機。請更新瀏覽器或開啟硬體加速後重新載入。');
+          }
+
+          container = document.getElementById('scene-container');
+          const w = window.innerWidth;
+          const h = Math.max(1, window.innerHeight);
+
+          camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 80);
+          renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setSize(w, h);
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.08;
+          renderer.domElement.setAttribute('aria-hidden', 'true');
+          container.appendChild(renderer.domElement);
+
+          buildBroadcastStudio();
+          buildLotteryMachine();
+          createAllBalls();
+          placeAllBallsInChamber();
+          renderHudSlots();
+          setupCameraControls();
+          bindUIEvents();
+          updateButtons();
+          updateCameraPosition(1);
+
+          window.addEventListener('resize', onWindowResize);
+          requestAnimationFrame(animate);
+          return true;
+        } catch (err) {
+          console.error(err);
+          showWebGLError(err && err.message
+            ? err.message
+            : '無法初始化 3D 攪珠模擬器，請重新載入頁面。');
+          return false;
+        }
+      }
+
+      let launchStarted = false;
+
+      function launchSimulator() {
+        if (launchStarted) return;
+        launchStarted = true;
+
+        const enterBtn = document.getElementById('btn-enter');
+        if (enterBtn) {
+          enterBtn.disabled = true;
+          enterBtn.textContent = '正在準備 3D 場景…';
+          enterBtn.setAttribute('aria-busy', 'true');
+        }
+
+        window.setTimeout(function () {
+          const ok = initApp();
+          const intro = document.getElementById('intro-screen');
+          if (intro) {
+            intro.classList.add('hidden');
+            intro.setAttribute('aria-hidden', 'true');
+          }
+          document.querySelectorAll('[data-simulator-chrome]').forEach((el) => {
+            el.removeAttribute('inert');
+          });
+          if (ok && ui.btnStart) {
+            ui.btnStart.focus();
+          }
+        }, 40);
+      }
+
+      window.onload = function () {
+        const reloadBtn = document.getElementById('btn-reload');
+        if (reloadBtn) {
+          reloadBtn.addEventListener('click', function () {
+            window.location.reload();
+          });
+        }
+
+        const enterBtn = document.getElementById('btn-enter');
+        if (enterBtn) {
+          enterBtn.addEventListener('click', launchSimulator);
+          enterBtn.focus({ preventScroll: true });
+        }
+
+        document.addEventListener('keydown', function (e) {
+          const intro = document.getElementById('intro-screen');
+          if (!intro || intro.classList.contains('hidden') || e.key !== 'Tab') return;
+          if (enterBtn) {
+            e.preventDefault();
+            enterBtn.focus();
+          }
+        });
+      };
+    })();
+  </script>
+</body>
+</html>
